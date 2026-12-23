@@ -997,16 +997,16 @@
       await commit(patch);
     }
 
-    // สลับไม้ (ไม่รีเซ็ตเบรก — ใช้ปุ่มรีเซ็ตเบรกแยกต่างหาก)
+    // สลับไม้ + รีเซ็ตเบรกเป็น 0 อัตโนมัติ
     async function switchTurn() {
       pushUndoSnapshot();
-      await commit({ current_turn: otherPlayer() });
+      await commit({ current_turn: otherPlayer(), current_break: 0 });
     }
 
     async function setTurn(playerNum) {
       if (state.current_turn === playerNum) return;
       pushUndoSnapshot();
-      await commit({ current_turn: playerNum });
+      await commit({ current_turn: playerNum, current_break: 0 });
     }
 
     // รีเซ็ตเบรก
