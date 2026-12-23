@@ -1,0 +1,323 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Snooker Scoreboard — Overlay</title>
+  <!-- TailwindCSS เวอร์ชัน production (build ล่วงหน้า — สร้างใหม่ได้ด้วย build/build.sh) -->
+  <link rel="stylesheet" href="tailwind-overlay.css" />
+  <!-- Supabase JS Client v2 ผ่าน CDN -->
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <!-- ฟอนต์สไตล์ป้ายคะแนนถ่ายทอดสด -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700;800&family=Noto+Sans+Thai:wght@500;600;700;800&display=swap" rel="stylesheet" />
+  <style>
+    /* พื้นหลังโปร่งใส — ใช้ซ้อนทับวิดีโอใน OBS / vMix / PRISM */
+    html, body { background: transparent !important; margin: 0; }
+    body { overflow: hidden; }
+
+    /* โครงป้ายคะแนนสไตล์ Championship Carbon & Crimson */
+    .masters-shell {
+      background: linear-gradient(180deg, rgba(24, 27, 34, 0.96) 0%, rgba(12, 14, 18, 0.98) 100%);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      box-shadow:
+        0 18px 40px rgba(0, 0, 0, 0.65),
+        inset 0 1px 0 rgba(255, 255, 255, 0.14);
+      position: relative;
+      overflow: hidden;
+    }
+    .masters-accent-bar {
+      height: 4px;
+      width: 100%;
+      transition: background-color 0.25s ease;
+    }
+    .score-box {
+      min-width: 6.25rem;
+      height: 4.1rem;
+      padding: 0 0.9rem;
+      background: linear-gradient(180deg, #090b0f 0%, #141821 100%);
+      border: 1.5px solid rgba(255, 255, 255, 0.16);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 3.45rem;
+      font-weight: 800;
+      color: #ffffff;
+      line-height: 1;
+      font-variant-numeric: tabular-nums;
+      transition: border-color 0.25s ease, box-shadow 0.25s ease, color 0.25s ease;
+    }
+    .score-box.pop { animation: score-pop 0.35s cubic-bezier(0.22, 1, 0.36, 1); }
+    @keyframes score-pop {
+      0%   { transform: scale(1); }
+      40%  { transform: scale(1.14); }
+      100% { transform: scale(1); }
+    }
+    .break-enter { animation: break-in 0.28s cubic-bezier(0.22, 1, 0.36, 1); }
+    @keyframes break-in {
+      0%   { opacity: 0; transform: translateY(4px) scale(0.95); }
+      100% { opacity: 1; transform: translateY(0) scale(1); }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .score-box.pop, .break-enter { animation: none; }
+    }
+  </style>
+</head>
+<body class="text-white select-none" style="font-family:'Barlow Condensed','Noto Sans Thai','Tahoma','Arial Narrow',sans-serif;">
+
+  <!-- ข้อความ error (จะโผล่เฉพาะตอนตั้งค่าไม่ถูก) -->
+  <div id="error-msg" class="hidden fixed bottom-32 left-1/2 -translate-x-1/2 bg-red-950/95 border border-red-500/60 text-red-100 text-sm font-bold px-5 py-2.5 rounded-xl shadow-2xl"></div>
+
+  <!-- ====================== Scoreboard (Championship Carbon & Crimson) ====================== -->
+  <div id="bar-wrap" class="fixed inset-x-0 bottom-5 px-6 flex justify-center pointer-events-none">
+    <div id="score-bar" class="masters-shell w-[1440px] max-w-full rounded-xl">
+
+      <!-- แถบสีหลักด้านบน -->
+      <div id="accent-strip" class="masters-accent-bar" style="background-color:#e11d48;"></div>
+
+      <div class="flex items-stretch">
+
+        <!-- โลโก้ + สถานะ LIVE ด้านซ้าย -->
+        <div class="hidden sm:flex flex-col justify-center px-5 py-2.5 bg-black/45 border-r border-white/10 shrink-0 min-w-[138px]">
+          <div class="text-xl font-extrabold tracking-wider leading-none text-white">
+            NUB<span id="brand-accent" style="color:#e11d48;">SNOOK</span>
+          </div>
+          <div class="flex items-center gap-1.5 mt-1.5">
+            <span id="live-dot" class="w-2 h-2 rounded-full bg-red-500"></span>
+            <span id="live-text" class="text-[11px] font-bold tracking-[0.22em] text-zinc-400">OFFLINE</span>
+          </div>
+        </div>
+
+        <!-- โซนผู้เล่น 1 | กลาง | ผู้เล่น 2 -->
+        <div class="flex-1 flex items-center px-6 py-2.5 gap-5 min-w-0">
+
+          <!-- ผู้เล่น 1 -->
+          <div id="panel-1" class="flex-1 flex items-center justify-end gap-4 min-w-0">
+            <div class="text-right min-w-0">
+              <div class="flex items-center justify-end gap-2.5">
+                <div id="p1-name" class="text-3xl md:text-4xl font-extrabold uppercase tracking-wide leading-tight max-w-[380px] truncate text-white">PLAYER 1</div>
+                <span id="caret-1" class="hidden text-2xl leading-none" style="color:#e11d48;">▶</span>
+              </div>
+              <div class="flex items-center justify-end gap-2 mt-0.5">
+                <span class="text-xs font-bold tracking-[0.25em] text-zinc-400">FRAMES</span>
+                <span id="p1-frames" class="inline-flex items-center justify-center min-w-[1.9rem] px-1.5 py-0.5 rounded bg-white/10 border border-white/15 text-lg font-extrabold text-white leading-none" style="font-variant-numeric:tabular-nums;">0</span>
+              </div>
+            </div>
+            <div id="p1-score" class="score-box rounded-lg">0</div>
+          </div>
+
+          <!-- กลาง: BREAK / ตัวคั่น -->
+          <div class="flex flex-col items-center justify-center min-w-[132px] px-1">
+            <div id="break-pill" class="hidden break-enter px-4 py-1.5 rounded-md text-lg font-extrabold tracking-[0.18em] leading-none text-white shadow-lg" style="background-color:#e11d48; font-variant-numeric:tabular-nums;">
+              BREAK <span id="break-value">0</span>
+            </div>
+            <div id="vs-divider" class="flex items-center gap-2 text-zinc-500 font-extrabold tracking-[0.25em] text-sm">
+              <span class="w-4 h-[1px] bg-white/15"></span>
+              <span>VS</span>
+              <span class="w-4 h-[1px] bg-white/15"></span>
+            </div>
+          </div>
+
+          <!-- ผู้เล่น 2 -->
+          <div id="panel-2" class="flex-1 flex items-center justify-start gap-4 min-w-0">
+            <div id="p2-score" class="score-box rounded-lg">0</div>
+            <div class="text-left min-w-0">
+              <div class="flex items-center gap-2.5">
+                <span id="caret-2" class="hidden text-2xl leading-none" style="color:#e11d48;">◀</span>
+                <div id="p2-name" class="text-3xl md:text-4xl font-extrabold uppercase tracking-wide leading-tight max-w-[380px] truncate text-white">PLAYER 2</div>
+              </div>
+              <div class="flex items-center gap-2 mt-0.5">
+                <span id="p2-frames" class="inline-flex items-center justify-center min-w-[1.9rem] px-1.5 py-0.5 rounded bg-white/10 border border-white/15 text-lg font-extrabold text-white leading-none" style="font-variant-numeric:tabular-nums;">0</span>
+                <span class="text-xs font-bold tracking-[0.25em] text-zinc-400">FRAMES</span>
+              </div>
+            </div>
+          </div>
+
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============================================================
+       CONFIG: ⚠️ ใส่ค่า Supabase ของคุณตรงนี้ ⚠️
+       (Project Settings > API ใน Supabase Dashboard)
+  ============================================================ -->
+  <script>
+    const SUPABASE_URL = 'https://bnqatrpnzoqpibltjxgs.supabase.co';
+    const SUPABASE_ANON_KEY = 'sb_publishable_I_ArHQRxPp7VXxaaN4t8cg_nlF9TIPr';
+  </script>
+
+  <script>
+    'use strict';
+
+    const $ = (id) => document.getElementById(id);
+
+    // ======================== เริ่มต้น ========================
+    if (SUPABASE_URL.startsWith('PASTE_YOUR') || SUPABASE_ANON_KEY.startsWith('PASTE_YOUR')) {
+      showError('⚠️ CONFIG MISSING — open overlay.html and paste your SUPABASE_URL / SUPABASE_ANON_KEY');
+      // ป้องกันไม่ให้สร้าง client / เชื่อมต่อกับค่า placeholder
+      throw new Error('Supabase not configured');
+    }
+
+    // รหัสแมตช์ 16 ตัวจาก URL ที่หน้า Controller สร้างให้
+    const MATCH_CODE = (new URLSearchParams(location.search).get('match') || '').trim().toUpperCase();
+    if (!/^[A-HJ-NP-Z2-9]{16}$/.test(MATCH_CODE)) {
+      showError('⚠️ ไม่พบรหัสแมตช์ที่ถูกต้อง — คัดลอกลิงก์จากหน้า Controller');
+      throw new Error('Invalid match code');
+    }
+    document.title = 'Scoreboard — ' + MATCH_CODE;
+
+    const supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+    // ธีมเริ่มต้น: Championship Carbon & Crimson
+    const DEFAULT_THEME = {
+      bar_position: 'bottom',
+      accent: '#e11d48',
+      score_color: '#ffffff',
+      break_color: '#e11d48',
+    };
+
+    const DEFAULT_STATE = {
+      player1_name: 'Player 1',
+      player2_name: 'Player 2',
+      player1_score: 0,
+      player2_score: 0,
+      player1_frames: 0,
+      player2_frames: 0,
+      current_turn: 1,
+      current_break: 0,
+      theme: { ...DEFAULT_THEME },
+    };
+
+    let state = { ...DEFAULT_STATE };
+    let configured = !SUPABASE_URL.startsWith('PASTE_YOUR') && !SUPABASE_ANON_KEY.startsWith('PASTE_YOUR');
+    let lastScores = { p1: null, p2: null };
+    let hasData = false;
+    let requestInFlight = false;
+
+    // ======================== สถานะ ========================
+    // merge กับ state ปัจจุบัน (กัน partial patch รีเซ็ตฟิลด์อื่น)
+    function applyState(newState) {
+      state = { ...state, ...newState };
+      render();
+    }
+
+    // อ่านเฉพาะแมตช์นี้ผ่าน Edge Function (ไม่เปิดสิทธิ์อ่านตารางทั้งชุดให้ anon)
+    async function fetchState() {
+      if (requestInFlight) return;
+      requestInFlight = true;
+      try {
+        const { data, error } = await supabaseClient.functions.invoke('public-api', {
+          body: { action: 'get_match', match_code: MATCH_CODE },
+        });
+        if (error || !data?.match) {
+          if (!hasData) showError('⚠️ ไม่พบแมตช์ หรือยังไม่ได้ Deploy Edge Function public-api');
+          setLive(false);
+          return;
+        }
+        hasData = true;
+        $('error-msg').classList.add('hidden');
+        applyState(data.match);
+        setLive(true);
+      } catch {
+        if (!hasData) showError('⚠️ เชื่อมต่อไม่สำเร็จ — ตรวจสอบอินเทอร์เน็ตและ Edge Function public-api');
+        setLive(false);
+      } finally {
+        requestInFlight = false;
+      }
+    }
+
+    // ======================== Polling ========================
+    function initPolling() {
+      fetchState();
+      window.setInterval(fetchState, 1000);
+    }
+
+    function isLightColor(hex) {
+      const m = /^#?([a-f\d]{2})([a-f\d]{2})([a-f\d]{2})$/i.exec(hex || '');
+      if (!m) return false;
+      return (0.299 * parseInt(m[1], 16) + 0.587 * parseInt(m[2], 16) + 0.114 * parseInt(m[3], 16)) > 165;
+    }
+
+    // ======================== Render ========================
+    function render() {
+      $('p1-name').textContent = (state.player1_name || DEFAULT_STATE.player1_name).toUpperCase();
+      $('p2-name').textContent = (state.player2_name || DEFAULT_STATE.player2_name).toUpperCase();
+      updateScore($('p1-score'), state.player1_score, 'p1');
+      updateScore($('p2-score'), state.player2_score, 'p2');
+      $('p1-frames').textContent = state.player1_frames;
+      $('p2-frames').textContent = state.player2_frames;
+
+      // เบรก: แสดงเฉพาะเมื่อ > 0
+      const breakPill = $('break-pill');
+      const vsDiv = $('vs-divider');
+      if (state.current_break > 0) {
+        $('break-value').textContent = state.current_break;
+        breakPill.classList.remove('hidden');
+        vsDiv.classList.add('hidden');
+      } else {
+        breakPill.classList.add('hidden');
+        vsDiv.classList.remove('hidden');
+      }
+
+      // สัญลักษณ์ตา + ธีม
+      const active = state.current_turn;
+      const theme = { ...DEFAULT_THEME, ...(state.theme || {}) };
+
+      const barWrap = $('bar-wrap');
+      if (theme.bar_position === 'top') {
+        barWrap.classList.add('top-5');
+        barWrap.classList.remove('bottom-5');
+      } else {
+        barWrap.classList.add('bottom-5');
+        barWrap.classList.remove('top-5');
+      }
+
+      $('accent-strip').style.backgroundColor = theme.accent;
+      $('brand-accent').style.color = theme.accent;
+
+      for (let i = 1; i <= 2; i++) {
+        const isActive = active === i;
+        $('caret-' + i).classList.toggle('hidden', !isActive);
+        $('caret-' + i).style.color = theme.accent;
+        $('p' + i + '-name').style.color = isActive ? '#ffffff' : 'rgba(255,255,255,0.68)';
+        const box = $('p' + i + '-score');
+        box.style.color = theme.score_color;
+        box.style.borderColor = isActive ? theme.accent : 'rgba(255,255,255,0.14)';
+        box.style.boxShadow = isActive ? ('0 0 18px ' + theme.accent + '44') : 'none';
+      }
+
+      breakPill.style.backgroundColor = theme.break_color;
+      breakPill.style.color = isLightColor(theme.break_color) ? '#090b0f' : '#ffffff';
+    }
+
+    // อัปเดตคะแนน + เอฟเฟกต์ "ป๊อป" เบาๆ เมื่อคะแนนเปลี่ยน
+    function updateScore(el, value, key) {
+      el.textContent = value;
+      if (lastScores[key] !== null && lastScores[key] !== value) {
+        el.classList.remove('pop');
+        void el.offsetWidth; // รีสตาร์ท animation
+        el.classList.add('pop');
+      }
+      lastScores[key] = value;
+    }
+
+    // ======================== UI เบ็ดเตล็ด ========================
+    function setLive(connected) {
+      $('live-dot').className = 'w-2 h-2 rounded-full ' + (connected ? 'bg-emerald-400' : 'bg-red-500');
+      $('live-text').textContent = connected ? 'LIVE' : 'OFFLINE';
+    }
+
+    function showError(msg) {
+      const el = $('error-msg');
+      el.textContent = msg;
+      el.classList.remove('hidden');
+    }
+
+    // ======================== เริ่มการทำงาน ========================
+    if (configured) {
+      initPolling();
+    }
+  </script>
+</body>
+</html>

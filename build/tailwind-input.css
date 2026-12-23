@@ -1,0 +1,5 @@
+/* ไฟล์ input สำหรับ build Tailwind CSS (ใช้กับ Tailwind CLI v3)
+   รันผ่าน build/build.sh — ผลลัพธ์คือไฟล์ CSS สำเร็จรูปที่แต่ละหน้าอ้างอิง */
+@tailwind base;
+@tailwind components;
+@tailwind utilities;

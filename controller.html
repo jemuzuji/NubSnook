@@ -1,0 +1,1483 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>Snooker Scoreboard — Controller</title>
+  <!-- TailwindCSS เวอร์ชัน production (build ล่วงหน้า — สร้างใหม่ได้ด้วย build/build.sh) -->
+  <link rel="stylesheet" href="tailwind-controller.css" />
+  <!-- Supabase JS Client v2 ผ่าน CDN -->
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <style>
+    /* ป้องกันการซูม/ดับเบิลแตะค้างบนมือถือ */
+    button, input { touch-action: manipulation; }
+    input { user-select: text; }
+    body {
+      background-color: #0b0d11;
+      background-image:
+        radial-gradient(ellipse 80% 45% at 50% -10%, rgba(225, 29, 72, 0.14), transparent 70%),
+        repeating-linear-gradient(135deg, rgba(255, 255, 255, 0.015) 0px, rgba(255, 255, 255, 0.015) 2px, transparent 2px, transparent 6px);
+    }
+    .carbon-panel {
+      background: linear-gradient(180deg, #171b24 0%, #11141c 100%);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+    }
+    .player-card-active {
+      background: linear-gradient(180deg, #21151d 0%, #141720 100%);
+      border: 1px solid rgba(225, 29, 72, 0.75);
+      box-shadow: 0 0 0 1px rgba(225, 29, 72, 0.35), 0 12px 28px rgba(225, 29, 72, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+    }
+    .player-card-idle {
+      background: linear-gradient(180deg, #161922 0%, #11141b 100%);
+      border: 1px solid rgba(255, 255, 255, 0.07);
+      box-shadow: 0 8px 20px rgba(0, 0, 0, 0.35);
+    }
+    .snooker-orb {
+      position: relative;
+      box-shadow: 0 8px 18px rgba(0, 0, 0, 0.55), inset 0 -6px 12px rgba(0, 0, 0, 0.45), inset 0 2px 5px rgba(255, 255, 255, 0.35);
+    }
+    .snooker-orb::before {
+      content: '';
+      position: absolute;
+      top: 10%;
+      left: 20%;
+      width: 34%;
+      height: 22%;
+      border-radius: 9999px;
+      background: radial-gradient(ellipse at center, rgba(255, 255, 255, 0.65) 0%, rgba(255, 255, 255, 0) 75%);
+      pointer-events: none;
+    }
+    .orb-red { background: radial-gradient(circle at 35% 30%, #fb7185 0%, #e11d48 45%, #881337 100%); }
+    .orb-yellow { background: radial-gradient(circle at 35% 30%, #fef08a 0%, #eab308 50%, #854d0e 100%); }
+    .orb-green { background: radial-gradient(circle at 35% 30%, #4ade80 0%, #16a34a 50%, #14532d 100%); }
+    .orb-brown { background: radial-gradient(circle at 35% 30%, #d97706 0%, #92400e 50%, #451a03 100%); }
+    .orb-blue { background: radial-gradient(circle at 35% 30%, #60a5fa 0%, #2563eb 50%, #1e3a8a 100%); }
+    .orb-pink { background: radial-gradient(circle at 35% 30%, #fbcfe8 0%, #ec4899 50%, #831843 100%); }
+    .orb-black { background: radial-gradient(circle at 35% 30%, #64748b 0%, #1e293b 45%, #020617 100%); border: 1px solid rgba(255,255,255,0.22); }
+    .tabular-nums { font-variant-numeric: tabular-nums; }
+  </style>
+</head>
+<body class="text-white min-h-screen select-none antialiased">
+
+  <!-- ============================================================
+       หน้า Login (Style #6 Championship Carbon & Crimson)
+  ============================================================ -->
+  <div id="login-view" class="hidden min-h-screen flex items-center justify-center p-4">
+    <div class="w-full max-w-sm carbon-panel rounded-3xl p-8 relative overflow-hidden">
+      <div class="absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-transparent via-rose-500 to-transparent"></div>
+      <div class="text-center mb-7">
+        <div class="w-14 h-14 mx-auto mb-3 rounded-2xl bg-gradient-to-br from-rose-600 to-rose-800 flex items-center justify-center shadow-lg shadow-rose-900/40 border border-rose-400/30 text-2xl">🎱</div>
+        <div class="text-[11px] font-bold tracking-[0.25em] text-rose-400 uppercase">NUBSNOOK MASTERS</div>
+        <h1 class="text-2xl font-black tracking-tight mt-1">Controller</h1>
+        <p class="text-slate-400 text-xs mt-1">เข้าสู่ระบบกรรมการเพื่อควบคุมสกอร์บอร์ด</p>
+      </div>
+
+      <form id="login-form" class="space-y-4">
+        <div>
+          <label class="block text-xs font-semibold text-slate-400 mb-1.5 uppercase tracking-wider" for="login-username">ชื่อผู้ใช้</label>
+          <input id="login-username" type="text" required autocomplete="username" maxlength="20" placeholder="กรอกชื่อผู้ใช้"
+                 class="w-full bg-[#0b0d11] border border-white/10 rounded-xl px-4 py-3 text-base focus:outline-none focus:border-rose-500 focus:ring-2 focus:ring-rose-500/30 placeholder-slate-600 transition" />
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-slate-400 mb-1.5 uppercase tracking-wider" for="login-password">รหัสผ่าน</label>
+          <input id="login-password" type="password" required autocomplete="current-password" placeholder="••••••••"
+                 class="w-full bg-[#0b0d11] border border-white/10 rounded-xl px-4 py-3 text-base focus:outline-none focus:border-rose-500 focus:ring-2 focus:ring-rose-500/30 placeholder-slate-600 transition" />
+        </div>
+        <p id="login-error" class="hidden text-rose-400 text-xs font-semibold bg-rose-950/50 border border-rose-500/30 rounded-xl px-3 py-2"></p>
+        <button id="login-btn" type="submit"
+                class="w-full bg-gradient-to-r from-rose-600 to-rose-500 hover:from-rose-500 hover:to-rose-400 active:scale-[0.98] transition text-white font-black text-base rounded-xl py-3.5 shadow-lg shadow-rose-900/40">
+          เข้าสู่ระบบ
+        </button>
+      </form>
+
+      <p class="text-[11px] text-slate-500 text-center mt-6">
+        หากยังไม่มีบัญชี กรุณาติดต่อผู้ดูแลระบบ
+      </p>
+    </div>
+  </div>
+
+  <!-- ============================================================
+       หน้าควบคุมคะแนน (Style #6 Championship Carbon & Crimson)
+  ============================================================ -->
+  <div id="app-view" class="hidden max-w-2xl mx-auto px-3 sm:px-5 pt-4 pb-28">
+
+    <!-- Header: แบรนด์ + สถานะ + ลิงก์ OBS + ออกจากระบบ -->
+    <header class="flex items-center justify-between gap-2 mb-3">
+      <div class="flex items-center gap-2.5 min-w-0">
+        <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-rose-600 to-rose-800 border border-rose-400/30 flex items-center justify-center text-base shadow-md shrink-0">🎱</div>
+        <div class="min-w-0">
+          <div class="flex items-center gap-2">
+            <h1 class="text-base sm:text-lg font-black tracking-wide leading-none">NUBSNOOK</h1>
+            <span class="inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-300 bg-white/5 border border-white/10 rounded-full px-2 py-0.5">
+              <span id="sync-dot" class="w-2 h-2 rounded-full bg-amber-400"></span>
+              <span id="sync-text">กำลังเชื่อมต่อ…</span>
+            </span>
+          </div>
+          <div class="flex items-center gap-1.5 mt-1 text-[11px] text-slate-400">
+            <span>รหัส:</span>
+            <span id="match-code-display" class="font-mono font-bold tracking-wider text-rose-400">—</span>
+          </div>
+        </div>
+      </div>
+      <div class="flex items-center gap-1.5 shrink-0">
+        <button id="open-obs-guide-btn" type="button"
+                class="bg-rose-600/20 hover:bg-rose-600/30 border border-rose-500/40 text-rose-300 active:scale-95 transition text-xs font-bold rounded-xl px-3 py-2">
+          📺 เชื่อม Overlay
+        </button>
+        <button id="logout-btn" type="button"
+                class="bg-white/5 hover:bg-white/10 border border-white/10 text-slate-300 active:scale-95 transition text-xs font-semibold rounded-xl px-3 py-2">
+          ออก
+        </button>
+      </div>
+    </header>
+    <div id="match-link-display" class="hidden"></div>
+
+    <!-- การ์ดผู้เล่น 1 และ 2 (แตะที่การ์ดเพื่อสลับไม้ได้ทันที) -->
+    <div class="grid grid-cols-2 gap-2.5 sm:gap-3.5">
+      <div id="card-1" class="player-card-idle relative rounded-2xl p-3.5 sm:p-5 pt-5 transition cursor-pointer overflow-hidden">
+        <div id="card-bar-1" class="hidden absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-rose-600 via-rose-400 to-rose-600"></div>
+        <div id="turn-badge-1" class="hidden absolute top-2 right-2 bg-rose-600 text-white text-[10px] font-black px-2 py-0.5 rounded-full tracking-wide shadow">
+          ● กำลังแทง
+        </div>
+        <input id="name-1" type="text" maxlength="30" placeholder="ผู้เล่น 1"
+               class="w-full text-center bg-transparent font-bold text-sm sm:text-base text-slate-100 border-b border-transparent focus:border-rose-400 focus:outline-none pb-1 mt-1" />
+        <div id="score-1" class="tabular-nums text-6xl sm:text-7xl font-black text-center leading-none my-2 tracking-tight text-white">0</div>
+        <div class="flex items-center justify-between text-[11px] sm:text-xs text-slate-400 pt-2 border-t border-white/5">
+          <span class="uppercase tracking-wider">คะแนน</span>
+          <span class="inline-flex items-center gap-1 bg-black/40 border border-white/10 rounded-lg px-2 py-0.5 text-slate-300">
+            เฟรม <b id="frames-1" class="tabular-nums text-white text-sm font-black">0</b>
+          </span>
+        </div>
+      </div>
+
+      <div id="card-2" class="player-card-idle relative rounded-2xl p-3.5 sm:p-5 pt-5 transition cursor-pointer overflow-hidden">
+        <div id="card-bar-2" class="hidden absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-rose-600 via-rose-400 to-rose-600"></div>
+        <div id="turn-badge-2" class="hidden absolute top-2 right-2 bg-rose-600 text-white text-[10px] font-black px-2 py-0.5 rounded-full tracking-wide shadow">
+          ● กำลังแทง
+        </div>
+        <input id="name-2" type="text" maxlength="30" placeholder="ผู้เล่น 2"
+               class="w-full text-center bg-transparent font-bold text-sm sm:text-base text-slate-100 border-b border-transparent focus:border-rose-400 focus:outline-none pb-1 mt-1" />
+        <div id="score-2" class="tabular-nums text-6xl sm:text-7xl font-black text-center leading-none my-2 tracking-tight text-white">0</div>
+        <div class="flex items-center justify-between text-[11px] sm:text-xs text-slate-400 pt-2 border-t border-white/5">
+          <span class="uppercase tracking-wider">คะแนน</span>
+          <span class="inline-flex items-center gap-1 bg-black/40 border border-white/10 rounded-lg px-2 py-0.5 text-slate-300">
+            เฟรม <b id="frames-2" class="tabular-nums text-white text-sm font-black">0</b>
+          </span>
+        </div>
+      </div>
+    </div>
+
+    <!-- แถบเบรกปัจจุบัน + ปุ่มย้อนกลับ + สลับโหมด -->
+    <div class="mt-3 carbon-panel rounded-2xl p-3 flex flex-wrap items-center justify-between gap-2.5">
+      <div class="flex items-center gap-2.5">
+        <div class="bg-[#0b0d11] border border-white/10 rounded-xl px-3.5 py-1.5 flex items-center gap-2.5">
+          <span class="text-[11px] font-bold uppercase tracking-wider text-slate-400">Break</span>
+          <span id="break-value" class="tabular-nums text-2xl font-black text-rose-400 leading-none">0</span>
+        </div>
+        <button id="undo-btn" type="button" disabled
+                class="bg-white/5 hover:bg-white/10 disabled:opacity-35 disabled:pointer-events-none border border-white/10 rounded-xl px-3 py-2 text-xs font-bold text-slate-200 active:scale-95 transition">
+          ↩️ ย้อนกลับ
+        </button>
+      </div>
+      <div class="inline-flex bg-[#0b0d11] border border-white/10 rounded-xl p-1 gap-1 flex-1 sm:flex-none">
+        <button id="mode-competition" type="button" class="mode-btn flex-1 sm:flex-none px-3 py-1.5 rounded-lg font-bold text-xs active:scale-95 transition">🏆 การแข่งขัน</button>
+        <button id="mode-electric" type="button" class="mode-btn flex-1 sm:flex-none px-3 py-1.5 rounded-lg font-bold text-xs active:scale-95 transition">⚡ ไฟฟ้า</button>
+      </div>
+    </div>
+    <p id="mode-hint" class="text-center text-[11px] text-slate-500 mt-1.5"></p>
+
+    <!-- แผงลูกสี 3D Glossy Orbs (4 บน + 3 ล่าง) -->
+    <div class="mt-3 carbon-panel rounded-2xl p-4">
+      <div class="flex items-center justify-between mb-3">
+        <h2 class="text-xs font-bold uppercase tracking-wider text-slate-400">แต้มลูกสี</h2>
+        <span id="ball-hint" class="text-[11px] text-slate-500">เพิ่มให้ผู้เล่นที่กำลังแทง</span>
+      </div>
+      <!-- แถวบน 4 ลูก -->
+      <div class="grid grid-cols-4 gap-2.5 sm:gap-3">
+        <button data-color="1" class="ball-btn group flex flex-col items-center py-1 active:scale-90 transition">
+          <span class="snooker-orb orb-red w-14 h-14 sm:w-16 sm:h-16 rounded-full flex items-center justify-center">
+            <span class="ball-val tabular-nums text-white font-black text-lg sm:text-xl drop-shadow">+1</span>
+          </span>
+          <span class="text-[11px] font-bold text-slate-300 mt-1.5">แดง</span>
+        </button>
+        <button data-color="2" class="ball-btn group flex flex-col items-center py-1 active:scale-90 transition">
+          <span class="snooker-orb orb-yellow w-14 h-14 sm:w-16 sm:h-16 rounded-full flex items-center justify-center">
+            <span class="ball-val tabular-nums text-slate-950 font-black text-lg sm:text-xl">+2</span>
+          </span>
+          <span class="text-[11px] font-bold text-slate-300 mt-1.5">เหลือง</span>
+        </button>
+        <button data-color="3" class="ball-btn group flex flex-col items-center py-1 active:scale-90 transition">
+          <span class="snooker-orb orb-green w-14 h-14 sm:w-16 sm:h-16 rounded-full flex items-center justify-center">
+            <span class="ball-val tabular-nums text-white font-black text-lg sm:text-xl drop-shadow">+3</span>
+          </span>
+          <span class="text-[11px] font-bold text-slate-300 mt-1.5">เขียว</span>
+        </button>
+        <button data-color="4" class="ball-btn group flex flex-col items-center py-1 active:scale-90 transition">
+          <span class="snooker-orb orb-brown w-14 h-14 sm:w-16 sm:h-16 rounded-full flex items-center justify-center">
+            <span class="ball-val tabular-nums text-white font-black text-lg sm:text-xl drop-shadow">+4</span>
+          </span>
+          <span class="text-[11px] font-bold text-slate-300 mt-1.5">น้ำตาล</span>
+        </button>
+      </div>
+      <!-- แถวล่าง 3 ลูก (จัดกึ่งกลาง) -->
+      <div class="grid grid-cols-3 gap-2.5 sm:gap-3 max-w-[78%] mx-auto mt-3">
+        <button data-color="5" class="ball-btn group flex flex-col items-center py-1 active:scale-90 transition">
+          <span class="snooker-orb orb-blue w-14 h-14 sm:w-16 sm:h-16 rounded-full flex items-center justify-center">
+            <span class="ball-val tabular-nums text-white font-black text-lg sm:text-xl drop-shadow">+5</span>
+          </span>
+          <span class="text-[11px] font-bold text-slate-300 mt-1.5">น้ำเงิน</span>
+        </button>
+        <button data-color="6" class="ball-btn group flex flex-col items-center py-1 active:scale-90 transition">
+          <span class="snooker-orb orb-pink w-14 h-14 sm:w-16 sm:h-16 rounded-full flex items-center justify-center">
+            <span class="ball-val tabular-nums text-white font-black text-lg sm:text-xl drop-shadow">+6</span>
+          </span>
+          <span class="text-[11px] font-bold text-slate-300 mt-1.5">ชมพู</span>
+        </button>
+        <button data-color="7" class="ball-btn group flex flex-col items-center py-1 active:scale-90 transition">
+          <span class="snooker-orb orb-black w-14 h-14 sm:w-16 sm:h-16 rounded-full flex items-center justify-center">
+            <span class="ball-val tabular-nums text-white font-black text-lg sm:text-xl drop-shadow">+7</span>
+          </span>
+          <span class="text-[11px] font-bold text-slate-300 mt-1.5">ดำ</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- ปุ่มฟาวล์ (โหมดการแข่งขัน — ปรับค่าได้จาก Admin / ตั้งค่าแต้ม) -->
+    <div id="foul-section" class="mt-3 carbon-panel rounded-2xl p-3.5">
+      <div class="flex items-center justify-between mb-2.5">
+        <h2 class="text-xs font-bold uppercase tracking-wider text-rose-400">ฟาวล์</h2>
+        <span class="text-[11px] text-slate-500">เพิ่มให้อีกฝั่ง + จบตา + รีเซ็ตเบรก</span>
+      </div>
+      <div class="grid grid-cols-4 gap-2">
+        <button data-foul-idx="0" data-foul="4" class="foul-btn bg-[#1f1318] hover:bg-rose-950/80 border border-rose-500/35 rounded-xl py-2.5 font-black text-base text-rose-200 active:scale-95 transition">
+          <span class="foul-val tabular-nums text-lg text-white">+4</span>
+          <span class="block text-[10px] font-semibold text-rose-300/80">ฟาวล์</span>
+        </button>
+        <button data-foul-idx="1" data-foul="5" class="foul-btn bg-[#1f1318] hover:bg-rose-950/80 border border-rose-500/35 rounded-xl py-2.5 font-black text-base text-rose-200 active:scale-95 transition">
+          <span class="foul-val tabular-nums text-lg text-white">+5</span>
+          <span class="block text-[10px] font-semibold text-rose-300/80">ฟาวล์</span>
+        </button>
+        <button data-foul-idx="2" data-foul="6" class="foul-btn bg-[#1f1318] hover:bg-rose-950/80 border border-rose-500/35 rounded-xl py-2.5 font-black text-base text-rose-200 active:scale-95 transition">
+          <span class="foul-val tabular-nums text-lg text-white">+6</span>
+          <span class="block text-[10px] font-semibold text-rose-300/80">ฟาวล์</span>
+        </button>
+        <button data-foul-idx="3" data-foul="7" class="foul-btn bg-[#1f1318] hover:bg-rose-950/80 border border-rose-500/35 rounded-xl py-2.5 font-black text-base text-rose-200 active:scale-95 transition">
+          <span class="foul-val tabular-nums text-lg text-white">+7</span>
+          <span class="block text-[10px] font-semibold text-rose-300/80">ฟาวล์</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- ปุ่มพลาด + ลูกสุดท้าย (โหมดไฟฟ้า) -->
+    <div id="miss-section" class="hidden mt-3 carbon-panel rounded-2xl p-3.5">
+      <div class="flex items-center justify-between mb-2.5">
+        <h2 class="text-xs font-bold uppercase tracking-wider text-amber-400">โหมดไฟฟ้า</h2>
+        <span class="text-[11px] text-slate-500">พลาดเพิ่มให้อีกฝั่ง / ลูกสุดท้ายตกลงกัน</span>
+      </div>
+      <div class="grid grid-cols-2 gap-2.5">
+        <button id="miss-btn" class="bg-gradient-to-b from-rose-600 to-rose-700 hover:from-rose-500 hover:to-rose-600 border border-rose-400/30 rounded-xl py-3 font-black text-base active:scale-95 transition shadow">
+          ❌ พลาด<span class="block text-[11px] font-semibold text-rose-100/90">ให้อีกฝั่ง +<span id="miss-penalty-label">2</span> แต้ม + จบตา</span>
+        </button>
+        <button id="lastball-btn" class="bg-gradient-to-b from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-slate-950 border border-amber-300/40 rounded-xl py-3 font-black text-base active:scale-95 transition shadow">
+          🎱 ลูกสุดท้าย<span class="block text-[11px] font-bold opacity-80">ใส่แต้มที่ตกลงกัน</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- ปุ่มควบคุมแมตช์ -->
+    <div class="mt-3 grid grid-cols-2 gap-2">
+      <button id="switch-turn-btn" class="carbon-panel hover:border-white/20 rounded-xl py-3 font-bold text-sm text-white active:scale-95 transition">
+        🔄 สลับไม้
+      </button>
+      <button id="reset-break-btn" class="carbon-panel hover:border-white/20 rounded-xl py-3 font-bold text-sm text-slate-200 active:scale-95 transition">
+        🧹 รีเซ็ตเบรก
+      </button>
+      <button id="end-frame-btn" class="bg-gradient-to-r from-rose-600 to-rose-500 hover:from-rose-500 hover:to-rose-400 rounded-xl py-3 font-black text-sm text-white active:scale-95 transition shadow-lg shadow-rose-950/50">
+        🏁 จบเฟรม
+      </button>
+      <button id="new-match-btn" class="bg-[#1c1317] hover:bg-rose-950/70 border border-rose-500/30 text-rose-300 rounded-xl py-3 font-bold text-sm active:scale-95 transition">
+        🆕 แมตช์ใหม่
+      </button>
+    </div>
+
+    <!-- เครื่องมือตั้งค่า -->
+    <div class="mt-2 grid grid-cols-3 gap-2">
+      <button id="edit-score-btn" class="bg-white/[0.04] hover:bg-white/[0.08] border border-white/10 rounded-xl py-2.5 font-semibold text-xs sm:text-sm text-slate-200 active:scale-95 transition">
+        ✏️ แก้ไขคะแนน
+      </button>
+      <button id="settings-btn" class="bg-white/[0.04] hover:bg-white/[0.08] border border-white/10 rounded-xl py-2.5 font-semibold text-xs sm:text-sm text-slate-200 active:scale-95 transition">
+        ⚙️ ตั้งค่าแต้ม
+      </button>
+      <button id="theme-btn" class="bg-white/[0.04] hover:bg-white/[0.08] border border-white/10 rounded-xl py-2.5 font-semibold text-xs sm:text-sm text-slate-200 active:scale-95 transition">
+        🎨 ธีมสกอร์
+      </button>
+    </div>
+  </div>
+
+  <!-- ============================================================
+       Modal: แก้ไขคะแนนด้วยตนเอง
+  ============================================================ -->
+  <div id="edit-modal" class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="w-full max-w-md carbon-panel rounded-2xl p-6">
+      <h3 class="text-lg font-black mb-1">แก้ไขคะแนนด้วยตนเอง</h3>
+      <p class="text-xs text-slate-400 mb-4">ใช้แก้ไขเมื่อกรรมการกดพลาด</p>
+      <div class="grid grid-cols-2 gap-4">
+        <div>
+          <label class="block text-sm font-bold text-slate-200 mb-1 truncate" id="edit-p1-label">ผู้เล่น 1</label>
+          <label class="block text-xs text-slate-400 mb-1">คะแนน</label>
+          <input id="edit-p1-score" type="number" min="0" inputmode="numeric"
+                 class="w-full bg-[#0b0d11] border border-white/15 rounded-xl px-3 py-2.5 text-lg font-bold tabular-nums focus:outline-none focus:border-rose-500" />
+          <label class="block text-xs text-slate-400 mb-1 mt-2">เฟรม</label>
+          <input id="edit-p1-frames" type="number" min="0" inputmode="numeric"
+                 class="w-full bg-[#0b0d11] border border-white/15 rounded-xl px-3 py-2.5 text-lg font-bold tabular-nums focus:outline-none focus:border-rose-500" />
+        </div>
+        <div>
+          <label class="block text-sm font-bold text-slate-200 mb-1 truncate" id="edit-p2-label">ผู้เล่น 2</label>
+          <label class="block text-xs text-slate-400 mb-1">คะแนน</label>
+          <input id="edit-p2-score" type="number" min="0" inputmode="numeric"
+                 class="w-full bg-[#0b0d11] border border-white/15 rounded-xl px-3 py-2.5 text-lg font-bold tabular-nums focus:outline-none focus:border-rose-500" />
+          <label class="block text-xs text-slate-400 mb-1 mt-2">เฟรม</label>
+          <input id="edit-p2-frames" type="number" min="0" inputmode="numeric"
+                 class="w-full bg-[#0b0d11] border border-white/15 rounded-xl px-3 py-2.5 text-lg font-bold tabular-nums focus:outline-none focus:border-rose-500" />
+        </div>
+      </div>
+      <div class="flex gap-2 mt-6">
+        <button id="edit-cancel-btn" class="flex-1 bg-white/5 hover:bg-white/10 border border-white/10 rounded-xl py-3 font-bold active:scale-95 transition">ยกเลิก</button>
+        <button id="edit-save-btn" class="flex-1 bg-rose-600 hover:bg-rose-500 text-white rounded-xl py-3 font-bold active:scale-95 transition">บันทึก</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============================================================
+       Modal: จบเฟรม (เลือกผู้ชนะ)
+  ============================================================ -->
+  <div id="endframe-modal" class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="w-full max-w-md carbon-panel rounded-2xl p-6 text-center">
+      <h3 class="text-lg font-black mb-1">ใครชนะเฟรมนี้?</h3>
+      <p class="text-xs text-slate-400 mb-5">เฟรมจะถูกเพิ่มให้ผู้ชนะ และคะแนนในเฟรมจะถูกรีเซ็ตเป็น 0</p>
+      <div class="grid grid-cols-2 gap-3">
+        <button data-winner="1" class="endframe-winner-btn bg-gradient-to-b from-rose-600 to-rose-700 hover:from-rose-500 hover:to-rose-600 border border-rose-400/30 rounded-2xl py-5 font-black text-lg active:scale-95 transition">
+          <span id="endframe-p1-name">ผู้เล่น 1</span><br/>
+          <span class="text-xs font-semibold opacity-80">ชนะเฟรม</span>
+        </button>
+        <button data-winner="2" class="endframe-winner-btn bg-gradient-to-b from-rose-600 to-rose-700 hover:from-rose-500 hover:to-rose-600 border border-rose-400/30 rounded-2xl py-5 font-black text-lg active:scale-95 transition">
+          <span id="endframe-p2-name">ผู้เล่น 2</span><br/>
+          <span class="text-xs font-semibold opacity-80">ชนะเฟรม</span>
+        </button>
+      </div>
+      <button id="endframe-cancel-btn" class="mt-4 w-full bg-white/5 hover:bg-white/10 border border-white/10 rounded-xl py-3 font-bold active:scale-95 transition">ยกเลิก</button>
+    </div>
+  </div>
+
+  <!-- ============================================================
+       Modal: ลูกสุดท้าย (โหมดไฟฟ้า — แต้มที่ตกลงกัน)
+  ============================================================ -->
+  <div id="lastball-modal" class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="w-full max-w-sm carbon-panel rounded-2xl p-6">
+      <h3 class="text-lg font-black mb-1">🎱 ลูกสุดท้าย</h3>
+      <p class="text-sm text-slate-400 mb-4">แต้มที่ตกลงกัน จะเพิ่มให้: <b id="lastball-player" class="text-white"></b></p>
+      <label class="block text-xs text-slate-400 mb-1" for="lastball-points">แต้ม</label>
+      <input id="lastball-points" type="number" min="1" inputmode="numeric" autofocus
+             class="w-full bg-[#0b0d11] border border-white/15 rounded-xl px-4 py-3 text-3xl font-black text-center tabular-nums focus:outline-none focus:border-amber-400" />
+      <p id="lastball-error" class="hidden text-rose-400 text-sm mt-2"></p>
+      <div class="flex gap-2 mt-5">
+        <button id="lastball-cancel-btn" class="flex-1 bg-white/5 hover:bg-white/10 border border-white/10 rounded-xl py-3 font-bold active:scale-95 transition">ยกเลิก</button>
+        <button id="lastball-confirm-btn" class="flex-1 bg-amber-500 hover:bg-amber-400 text-slate-950 rounded-xl py-3 font-bold active:scale-95 transition">เพิ่มแต้ม</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============================================================
+       Modal: ตั้งค่าแต้ม (แต้มลูกแต่ละสี + แต้มฟาวล์ + ค่าปรับพลาด)
+  ============================================================ -->
+  <div id="settings-modal" class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="w-full max-w-md carbon-panel rounded-2xl p-6 max-h-[90vh] overflow-y-auto">
+      <h3 class="text-lg font-black mb-1">⚙️ ตั้งค่าแต้ม</h3>
+      <p class="text-xs text-slate-400 mb-4">กำหนดแต้มลูกสี แต้มฟาวล์ และค่าปรับพลาด — <b id="settings-mode-label" class="text-rose-400"></b></p>
+      <div class="grid grid-cols-2 gap-2.5">
+        <div class="flex items-center justify-between bg-[#0b0d11] border border-white/10 rounded-xl px-3 py-2">
+          <span class="flex items-center gap-2 text-sm text-slate-200"><span class="w-3.5 h-3.5 rounded-full bg-red-600 inline-block"></span>แดง</span>
+          <input id="pt-red" type="number" min="0" inputmode="numeric" class="w-16 bg-[#171b24] border border-white/15 rounded-lg px-2 py-1 text-center font-bold tabular-nums focus:outline-none focus:border-rose-500" />
+        </div>
+        <div class="flex items-center justify-between bg-[#0b0d11] border border-white/10 rounded-xl px-3 py-2">
+          <span class="flex items-center gap-2 text-sm text-slate-200"><span class="w-3.5 h-3.5 rounded-full bg-yellow-400 inline-block"></span>เหลือง</span>
+          <input id="pt-yellow" type="number" min="0" inputmode="numeric" class="w-16 bg-[#171b24] border border-white/15 rounded-lg px-2 py-1 text-center font-bold tabular-nums focus:outline-none focus:border-rose-500" />
+        </div>
+        <div class="flex items-center justify-between bg-[#0b0d11] border border-white/10 rounded-xl px-3 py-2">
+          <span class="flex items-center gap-2 text-sm text-slate-200"><span class="w-3.5 h-3.5 rounded-full bg-green-600 inline-block"></span>เขียว</span>
+          <input id="pt-green" type="number" min="0" inputmode="numeric" class="w-16 bg-[#171b24] border border-white/15 rounded-lg px-2 py-1 text-center font-bold tabular-nums focus:outline-none focus:border-rose-500" />
+        </div>
+        <div class="flex items-center justify-between bg-[#0b0d11] border border-white/10 rounded-xl px-3 py-2">
+          <span class="flex items-center gap-2 text-sm text-slate-200"><span class="w-3.5 h-3.5 rounded-full bg-amber-800 inline-block"></span>น้ำตาล</span>
+          <input id="pt-brown" type="number" min="0" inputmode="numeric" class="w-16 bg-[#171b24] border border-white/15 rounded-lg px-2 py-1 text-center font-bold tabular-nums focus:outline-none focus:border-rose-500" />
+        </div>
+        <div class="flex items-center justify-between bg-[#0b0d11] border border-white/10 rounded-xl px-3 py-2">
+          <span class="flex items-center gap-2 text-sm text-slate-200"><span class="w-3.5 h-3.5 rounded-full bg-blue-600 inline-block"></span>น้ำเงิน</span>
+          <input id="pt-blue" type="number" min="0" inputmode="numeric" class="w-16 bg-[#171b24] border border-white/15 rounded-lg px-2 py-1 text-center font-bold tabular-nums focus:outline-none focus:border-rose-500" />
+        </div>
+        <div class="flex items-center justify-between bg-[#0b0d11] border border-white/10 rounded-xl px-3 py-2">
+          <span class="flex items-center gap-2 text-sm text-slate-200"><span class="w-3.5 h-3.5 rounded-full bg-pink-500 inline-block"></span>ชมพู</span>
+          <input id="pt-pink" type="number" min="0" inputmode="numeric" class="w-16 bg-[#171b24] border border-white/15 rounded-lg px-2 py-1 text-center font-bold tabular-nums focus:outline-none focus:border-rose-500" />
+        </div>
+        <div class="flex items-center justify-between bg-[#0b0d11] border border-white/10 rounded-xl px-3 py-2">
+          <span class="flex items-center gap-2 text-sm text-slate-200"><span class="w-3.5 h-3.5 rounded-full bg-slate-900 ring-1 ring-slate-500 inline-block"></span>ดำ</span>
+          <input id="pt-black" type="number" min="0" inputmode="numeric" class="w-16 bg-[#171b24] border border-white/15 rounded-lg px-2 py-1 text-center font-bold tabular-nums focus:outline-none focus:border-rose-500" />
+        </div>
+        <div class="flex items-center justify-between bg-[#0b0d11] border border-white/10 rounded-xl px-3 py-2">
+          <span class="text-xs text-slate-200">พลาดให้อีกฝั่ง</span>
+          <input id="pt-miss" type="number" min="0" inputmode="numeric" class="w-16 bg-[#171b24] border border-white/15 rounded-lg px-2 py-1 text-center font-bold tabular-nums focus:outline-none focus:border-rose-500" />
+        </div>
+      </div>
+      <p class="text-xs font-bold text-slate-400 mt-4 mb-2">แต้มปุ่มฟาวล์ 4 ปุ่ม (โหมดแข่งขัน)</p>
+      <div class="grid grid-cols-4 gap-2">
+        <input id="pt-foul-0" type="number" min="0" inputmode="numeric" class="w-full bg-[#0b0d11] border border-white/15 rounded-xl px-2 py-2 text-center font-bold tabular-nums focus:outline-none focus:border-rose-500" />
+        <input id="pt-foul-1" type="number" min="0" inputmode="numeric" class="w-full bg-[#0b0d11] border border-white/15 rounded-xl px-2 py-2 text-center font-bold tabular-nums focus:outline-none focus:border-rose-500" />
+        <input id="pt-foul-2" type="number" min="0" inputmode="numeric" class="w-full bg-[#0b0d11] border border-white/15 rounded-xl px-2 py-2 text-center font-bold tabular-nums focus:outline-none focus:border-rose-500" />
+        <input id="pt-foul-3" type="number" min="0" inputmode="numeric" class="w-full bg-[#0b0d11] border border-white/15 rounded-xl px-2 py-2 text-center font-bold tabular-nums focus:outline-none focus:border-rose-500" />
+      </div>
+      <p id="settings-error" class="hidden text-rose-400 text-sm mt-3"></p>
+      <div class="flex gap-2 mt-5">
+        <button id="settings-cancel-btn" class="flex-1 bg-white/5 hover:bg-white/10 border border-white/10 rounded-xl py-3 font-bold active:scale-95 transition">ยกเลิก</button>
+        <button id="settings-save-btn" class="flex-[2] bg-rose-600 hover:bg-rose-500 text-white rounded-xl py-3 font-bold active:scale-95 transition">บันทึก</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============================================================
+       Modal: ธีมสกอร์ (ปรับสี/ตำแหน่งของป้ายคะแนนบน Overlay)
+  ============================================================ -->
+  <div id="theme-modal" class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="w-full max-w-md carbon-panel rounded-2xl p-6 max-h-[90vh] overflow-y-auto">
+      <h3 class="text-lg font-black mb-1">🎨 ธีมสกอร์</h3>
+      <p class="text-xs text-slate-400 mb-4">ปรับหน้าตาป้ายคะแนนบน Overlay — อัปเดตทันทีแบบ Real-time</p>
+
+      <p class="text-xs font-bold uppercase tracking-wider text-slate-400 mb-1.5">ตำแหน่งแถบ</p>
+      <div class="grid grid-cols-2 gap-2 mb-4">
+        <button id="theme-pos-top" type="button" class="theme-pos-btn rounded-xl py-2.5 font-bold text-sm active:scale-95 transition">บน</button>
+        <button id="theme-pos-bottom" type="button" class="theme-pos-btn rounded-xl py-2.5 font-bold text-sm active:scale-95 transition">ล่าง</button>
+      </div>
+
+      <p class="text-xs font-bold uppercase tracking-wider text-slate-400 mb-1.5">ธีมสำเร็จรูป</p>
+      <div id="theme-presets" class="grid grid-cols-2 gap-2 mb-4"></div>
+
+      <p class="text-xs font-bold uppercase tracking-wider text-slate-400 mb-1.5">ปรับสีเอง</p>
+      <div class="space-y-2 mb-4">
+        <div class="flex items-center justify-between bg-[#0b0d11] border border-white/10 rounded-xl px-3 py-2">
+          <label class="text-sm text-slate-300" for="theme-accent">สีหลัก (เส้นขอบ / ลูกศรตา)</label>
+          <input id="theme-accent" type="color" class="w-11 h-8 rounded cursor-pointer bg-transparent border-0" />
+        </div>
+        <div class="flex items-center justify-between bg-[#0b0d11] border border-white/10 rounded-xl px-3 py-2">
+          <label class="text-sm text-slate-300" for="theme-score">สีตัวเลขคะแนน</label>
+          <input id="theme-score" type="color" class="w-11 h-8 rounded cursor-pointer bg-transparent border-0" />
+        </div>
+        <div class="flex items-center justify-between bg-[#0b0d11] border border-white/10 rounded-xl px-3 py-2">
+          <label class="text-sm text-slate-300" for="theme-break">สีป้ายเบรก</label>
+          <input id="theme-break" type="color" class="w-11 h-8 rounded cursor-pointer bg-transparent border-0" />
+        </div>
+      </div>
+
+      <p class="text-xs font-bold uppercase tracking-wider text-slate-400 mb-1.5">ตัวอย่าง</p>
+      <div id="theme-preview-bar" class="border-t-2 bg-[#0b0d11] px-3 py-2.5 rounded-xl border border-white/10 mb-5">
+        <div class="flex items-center justify-between">
+          <div class="text-xs font-bold uppercase tracking-wide text-white">Player 1</div>
+          <div class="flex items-center gap-2">
+            <span id="theme-preview-score" class="score-sample border bg-black px-2 py-0.5 text-lg font-extrabold rounded tabular-nums">12</span>
+            <span id="theme-preview-break" class="px-2 py-0.5 text-[11px] font-black text-white rounded">BREAK 23</span>
+          </div>
+          <div class="text-xs font-bold uppercase tracking-wide text-white">Player 2</div>
+        </div>
+      </div>
+
+      <div class="flex gap-2">
+        <button id="theme-reset-btn" class="flex-1 bg-white/5 hover:bg-white/10 border border-white/10 rounded-xl py-3 font-bold text-xs active:scale-95 transition">คืนค่า</button>
+        <button id="theme-cancel-btn" class="flex-1 bg-white/5 hover:bg-white/10 border border-white/10 rounded-xl py-3 font-bold text-xs active:scale-95 transition">ปิด</button>
+        <button id="theme-save-btn" class="flex-[2] bg-rose-600 hover:bg-rose-500 text-white rounded-xl py-3 font-bold text-sm active:scale-95 transition">บันทึกธีม</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============================================================
+       Modal: วิธีเชื่อม Controller กับ Overlay (OBS)
+  ============================================================ -->
+  <div id="obs-guide-modal" class="hidden fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="w-full max-w-md carbon-panel rounded-3xl p-6 max-h-[90vh] overflow-y-auto">
+      <div class="flex items-start justify-between gap-2 mb-3">
+        <div>
+          <div class="text-[10px] font-bold uppercase tracking-[0.2em] text-rose-400">OBS STUDIO GUIDE</div>
+          <h3 class="text-lg font-black mt-0.5">📺 วิธีเชื่อม Controller กับ Overlay</h3>
+        </div>
+        <button id="obs-guide-x-btn" type="button" class="w-8 h-8 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-slate-400 hover:text-white font-bold">✕</button>
+      </div>
+      <p class="text-xs text-slate-400 mb-4 leading-relaxed">
+        เชื่อมครั้งเดียว ทุกแต้มที่กดในหน้านี้จะแสดงบนแถบสกอร์ Overlay ทันทีแบบ Real-time
+      </p>
+
+      <!-- กล่องรหัสแมตช์ + ลิงก์ Overlay -->
+      <div class="bg-[#0b0d11] border border-rose-500/30 rounded-2xl p-3.5 mb-4 space-y-2.5">
+        <div class="flex items-center justify-between gap-2">
+          <span class="text-[11px] font-semibold text-slate-400">รหัสแมตช์ของโต๊ะนี้</span>
+          <div class="flex items-center gap-1.5">
+            <span id="obs-guide-code" class="font-mono text-sm font-black tracking-widest text-rose-400">—</span>
+            <button id="obs-copy-code-btn" type="button" class="bg-white/5 hover:bg-white/10 border border-white/10 rounded-lg px-2 py-0.5 text-[11px] font-bold text-slate-300">คัดลอกรหัส</button>
+          </div>
+        </div>
+        <div class="bg-[#151820] border border-white/10 rounded-xl px-3 py-2 text-[11px] font-mono text-slate-300 break-all" id="obs-guide-link">—</div>
+        <div class="grid grid-cols-2 gap-2">
+          <button id="copy-match-link-btn" type="button"
+                  class="bg-gradient-to-r from-rose-600 to-rose-500 hover:from-rose-500 hover:to-rose-400 text-white font-black text-xs rounded-xl py-2.5 active:scale-95 transition">
+            📋 คัดลอกลิงก์ Overlay
+          </button>
+          <button id="obs-open-preview-btn" type="button"
+                  class="bg-white/5 hover:bg-white/10 border border-white/15 text-white font-bold text-xs rounded-xl py-2.5 active:scale-95 transition">
+            🔗 เปิดดู Overlay เลย
+          </button>
+        </div>
+      </div>
+
+      <!-- ขั้นตอนเชื่อมใน OBS -->
+      <div class="space-y-2.5 mb-4">
+        <div class="flex items-start gap-2.5 bg-[#0b0d11] border border-white/5 rounded-xl p-3">
+          <span class="w-6 h-6 rounded-full bg-rose-600/20 border border-rose-500/40 text-rose-300 text-xs font-black flex items-center justify-center shrink-0 mt-0.5">1</span>
+          <div class="text-xs text-slate-300 leading-relaxed">
+            กดปุ่ม <b class="text-white">📋 คัดลอกลิงก์ Overlay</b> ด้านบน (แต่ละบัญชีจะได้รหัสเฉพาะโต๊ะ ไม่ชนกับโต๊ะอื่น)
+          </div>
+        </div>
+        <div class="flex items-start gap-2.5 bg-[#0b0d11] border border-white/5 rounded-xl p-3">
+          <span class="w-6 h-6 rounded-full bg-rose-600/20 border border-rose-500/40 text-rose-300 text-xs font-black flex items-center justify-center shrink-0 mt-0.5">2</span>
+          <div class="text-xs text-slate-300 leading-relaxed">
+            เปิด <b class="text-white">OBS Studio</b> → กด <b class="text-white">+</b> ที่ช่อง <b class="text-white">Sources</b> → เลือก <b class="text-white">Browser</b> → วางลิงก์ในช่อง <b class="text-white">URL</b>
+          </div>
+        </div>
+        <div class="flex items-start gap-2.5 bg-[#0b0d11] border border-white/5 rounded-xl p-3">
+          <span class="w-6 h-6 rounded-full bg-rose-600/20 border border-rose-500/40 text-rose-300 text-xs font-black flex items-center justify-center shrink-0 mt-0.5">3</span>
+          <div class="text-xs text-slate-300 leading-relaxed">
+            ตั้งขนาด <b class="text-white">Width 1920 × Height 1080</b> แล้วกด <b class="text-white">OK</b> (พื้นหลังโปร่งใสอัตโนมัติ)
+          </div>
+        </div>
+      </div>
+
+      <p class="text-[11px] text-slate-400 bg-white/[0.03] border border-white/5 rounded-xl px-3 py-2 mb-4 leading-relaxed">
+        💡 <b class="text-slate-200">อยากลองเทสก่อนไลฟ์:</b> กดปุ่ม <b class="text-white">🔗 เปิดดู Overlay เลย</b> ด้านบน เพื่อเปิดหน้าสกอร์อีกแท็บเทียบข้างกันกับหน้านี้ได้ทันที
+      </p>
+
+      <button id="obs-guide-close-btn" type="button" class="w-full bg-white/5 hover:bg-white/10 border border-white/10 rounded-xl py-3 font-bold text-sm active:scale-95 transition">
+        เข้าใจแล้ว / ปิด
+      </button>
+    </div>
+  </div>
+
+  <!-- ============================================================
+       Modal: ยืนยันเริ่มแมตช์ใหม่
+  ============================================================ -->
+  <div id="newmatch-modal" class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="w-full max-w-md carbon-panel rounded-2xl p-6 text-center">
+      <h3 class="text-lg font-black mb-1">เริ่มแมตช์ใหม่?</h3>
+      <p class="text-xs text-slate-400 mb-5">คะแนน เฟรม และเบรกทั้งหมดจะถูกรีเซ็ตเป็น 0 (ชื่อผู้เล่นและตั้งค่าแต้มจะคงเดิม)</p>
+      <div class="flex gap-2">
+        <button id="newmatch-cancel-btn" class="flex-1 bg-white/5 hover:bg-white/10 border border-white/10 rounded-xl py-3 font-bold active:scale-95 transition">ยกเลิก</button>
+        <button id="newmatch-confirm-btn" class="flex-1 bg-rose-600 hover:bg-rose-500 text-white rounded-xl py-3 font-bold active:scale-95 transition">เริ่มแมตช์ใหม่</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast แจ้งเตือน -->
+  <div id="toast" class="hidden fixed bottom-6 left-1/2 -translate-x-1/2 z-[60] bg-[#151820] border border-rose-500/60 text-sm font-semibold px-5 py-2.5 rounded-full shadow-2xl whitespace-nowrap"></div>
+
+  <!-- ============================================================
+       CONFIG: ⚠️ ใส่ค่า Supabase ของคุณตรงนี้ ⚠️
+       (Project Settings > API ใน Supabase Dashboard)
+  ============================================================ -->
+  <script>
+    const SUPABASE_URL = 'https://bnqatrpnzoqpibltjxgs.supabase.co';
+    const SUPABASE_ANON_KEY = 'sb_publishable_I_ArHQRxPp7VXxaaN4t8cg_nlF9TIPr';
+  </script>
+
+  <script>
+    'use strict';
+
+    // ======================== เริ่มต้น ========================
+    if (SUPABASE_URL.startsWith('PASTE_YOUR') || SUPABASE_ANON_KEY.startsWith('PASTE_YOUR')) {
+      document.body.innerHTML =
+        '<div style="font-family:system-ui;padding:2rem;text-align:center;color:#f87171">' +
+        '<h1 style="font-size:1.25rem;font-weight:800">⚠️ ยังไม่ได้ตั้งค่า Supabase</h1>' +
+        '<p style="margin-top:0.5rem">กรุณาเปิดไฟล์ controller.html แล้วใส่ SUPABASE_URL และ SUPABASE_ANON_KEY<br/>' +
+        '(ดูคำแนะนำใน README.md และ supabase-setup.sql)</p></div>';
+      throw new Error('Supabase not configured');
+    }
+
+    const supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+    const DEFAULT_THEME = {
+      bar_position: 'bottom',
+      accent: '#e11d48',
+      score_color: '#ffffff',
+      break_color: '#e11d48',
+    };
+
+    const DEFAULT_FOUL_POINTS = [4, 5, 6, 7];
+
+    // โหมดนับแต้ม: competition = แต้มมาตรฐานสนุกเกอร์, electric = แทงลง +1 / พลาดเสียแต้ม
+    const MODE_DEFAULTS = {
+      competition: { ball_points: { 1: 1, 2: 2, 3: 3, 4: 4, 5: 5, 6: 6, 7: 7 }, miss_penalty: 2, foul_points: [4, 5, 6, 7] },
+      electric: { ball_points: { 1: 1, 2: 1, 3: 1, 4: 1, 5: 1, 6: 1, 7: 1 }, miss_penalty: 2, foul_points: [4, 5, 6, 7] },
+    };
+
+    const DEFAULT_SETTINGS = {
+      mode: 'competition',
+      ball_points: { ...MODE_DEFAULTS.competition.ball_points },
+      miss_penalty: MODE_DEFAULTS.competition.miss_penalty,
+      foul_points: [...DEFAULT_FOUL_POINTS],
+    };
+
+    const DEFAULT_STATE = {
+      player1_name: 'ผู้เล่น 1',
+      player2_name: 'ผู้เล่น 2',
+      player1_score: 0,
+      player2_score: 0,
+      player1_frames: 0,
+      player2_frames: 0,
+      current_turn: 1,
+      current_break: 0,
+      theme: { ...DEFAULT_THEME },
+      settings: { ...DEFAULT_SETTINGS },
+    };
+
+    let state = { ...DEFAULT_STATE };
+    let undoStack = [];
+    let channel = null;
+    let myMatchId = null;   // id แถวแมตช์ของตัวเอง
+    let myMatchCode = null; // รหัสแมตช์ 16 ตัว (ใช้กับ URL Overlay)
+
+    const $ = (id) => document.getElementById(id);
+
+    // แปลง error ของ DB ให้ข้อความที่เข้าใจง่าย (เช่น ยังไม่รัน SQL ใหม่)
+    function dbErrorHint(err) {
+      const msg = (err && err.message) || '';
+      if (msg.includes('owner_id') || msg.includes('match_code')) {
+        return 'ยังไม่ได้รัน SQL เวอร์ชันใหม่ — เปิด supabase-setup.sql แล้วรันใน SQL Editor (Supabase Dashboard)';
+      }
+      return msg || 'เกิดข้อผิดพลาด';
+    }
+
+    // สร้างรหัสแมตช์สุ่ม 16 ตัว (ไม่มี 0/O/1/I เพื่อกันอ่านผิด)
+    function generateMatchCode() {
+      const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+      const random = new Uint8Array(16);
+      crypto.getRandomValues(random);
+      return Array.from(random, (value) => chars[value & 31]).join('');
+    }
+
+    // URL ของหน้า Overlay (แปลงจาก URL หน้า Controller) — ใช้กับ file:// ไม่ได้ คืน ''
+    function overlayBaseUrl() {
+      try {
+        const url = new URL(location.href);
+        if (url.protocol === 'file:') return '';
+        url.search = '';
+        url.hash = '';
+        url.pathname = url.pathname.replace(/controller\.html$/, 'overlay.html');
+        if (url.pathname.endsWith('/')) url.pathname += 'overlay.html';
+        return url.toString();
+      } catch {
+        return '';
+      }
+    }
+
+    // อัปเดตแถบแสดงรหัสแมตช์ + ลิงก์ Overlay
+    function updateMatchCodeDisplay() {
+      $('match-code-display').textContent = myMatchCode || '—';
+      const base = overlayBaseUrl();
+      if (base) {
+        const link = base + (base.includes('?') ? '&' : '?') + 'match=' + myMatchCode;
+        $('match-link-display').textContent = link;
+        return link;
+      }
+      $('match-link-display').textContent = 'เปิด overlay.html แล้วต่อท้าย URL: ?match=' + myMatchCode;
+      return '';
+    }
+
+    // โหลดแมตช์ของตัวเอง (แต่ละผู้ใช้ = 1 แมตช์) — สร้างใหม่ถ้ายังไม่มี
+    async function ensureOwnMatch() {
+      const { data: { user } } = await supabaseClient.auth.getUser();
+      if (!user) return false;
+
+      const { data: existing, error: selErr } = await supabaseClient
+        .from('match_state')
+        .select('*')
+        .eq('owner_id', user.id)
+        .maybeSingle();
+      if (selErr) {
+        showToast('อ่านแมตช์ไม่สำเร็จ: ' + dbErrorHint(selErr), false);
+        return false;
+      }
+      if (existing) {
+        let match = existing;
+        if (!/^[A-HJ-NP-Z2-9]{16}$/.test(match.match_code || '')) {
+          const { data: updated, error } = await supabaseClient
+            .from('match_state')
+            .update({ match_code: generateMatchCode() })
+            .eq('id', match.id)
+            .select('*')
+            .single();
+          if (error || !updated) {
+            showToast('อัปเดตรหัส Overlay ไม่สำเร็จ: ' + dbErrorHint(error), false);
+            return false;
+          }
+          match = updated;
+        }
+        myMatchId = match.id;
+        myMatchCode = match.match_code;
+        applyState(match);
+        return true;
+      }
+
+      // ยังไม่มีแมตช์ -> สร้างใหม่ (ลองหลายรอบกันรหัสซ้ำ)
+      for (let attempt = 0; attempt < 5; attempt++) {
+        const code = generateMatchCode();
+        const { data, error } = await supabaseClient
+          .from('match_state')
+          .insert({ owner_id: user.id, match_code: code })
+          .select('*')
+          .single();
+        if (!error && data) {
+          myMatchId = data.id;
+          myMatchCode = data.match_code;
+          applyState(data);
+          return true;
+        }
+        if (!error || !String(error.code || '').includes('23505')) {
+          showToast('สร้างแมตช์ไม่สำเร็จ: ' + dbErrorHint(error), false);
+          return false;
+        }
+        // 23505 = รหัสซ้ำ -> ลองรหัสใหม่
+      }
+      showToast('สร้างแมตช์ไม่สำเร็จ (รหัสซ้ำหลายรอบ) — ลองล็อกอินใหม่', false);
+      return false;
+    }
+
+    // ======================== สถานะ ========================
+    // merge กับ state ปัจจุบัน (ไม่ใช้ DEFAULT_STATE — กัน partial patch รีเซ็ตฟิลด์อื่น)
+    function applyState(newState) {
+      state = { ...state, ...newState };
+      render();
+    }
+
+    // เขียนค่าลง Supabase (เฉพาะคอลัมน์ที่เปลี่ยน) — เฉพาะแมตช์ของตัวเอง
+    function pushState(patch) {
+      if (!myMatchId) return Promise.resolve({ error: { message: 'ยังไม่มีแมตช์' } });
+      return supabaseClient
+        .from('match_state')
+        .update({ ...patch, updated_at: new Date().toISOString() })
+        .eq('id', myMatchId);
+    }
+
+    // ใช้กับการกดปุ่มทุกครั้ง: อัปเดตหน้าจอทันที (optimistic) แล้วส่งไป DB
+    async function commit(patch) {
+      applyState(patch);
+      const { error } = await pushState(patch);
+      if (error) {
+        showToast('ส่งข้อมูลไม่สำเร็จ: ' + error.message, false);
+        await fetchState(); // ดึงค่าจริงกลับมาเพื่อกันหน้าจอเพี้ยน
+      }
+    }
+
+    // อ่านค่าปัจจุบันจาก DB (แมตช์ของตัวเอง)
+    async function fetchState() {
+      if (!myMatchId) return;
+      const { data, error } = await supabaseClient
+        .from('match_state')
+        .select('*')
+        .eq('id', myMatchId)
+        .maybeSingle();
+      if (error) {
+        showToast('อ่านข้อมูลไม่สำเร็จ: ' + dbErrorHint(error), false);
+        return;
+      }
+      if (!data) {
+        showToast('ไม่พบแมตช์ของตัวเอง — ลองล็อกอินใหม่ (กรุณารัน SQL ใน supabase-setup.sql)', false);
+        return;
+      }
+      applyState(data);
+      setSync(true);
+    }
+
+    // ======================== Realtime ========================
+    function initRealtime() {
+      teardownChannel();
+      fetchState();
+      if (!myMatchId) return;
+
+      channel = supabaseClient
+        .channel('match_state_realtime')
+        .on(
+          'postgres_changes',
+          { event: 'UPDATE', schema: 'public', table: 'match_state', filter: 'id=eq.' + myMatchId },
+          (payload) => {
+            applyState(payload.new);
+            setSync(true);
+          }
+        )
+        .subscribe((status) => {
+          if (status === 'SUBSCRIBED') setSync(true);
+          else setSync(false);
+        });
+    }
+
+    function teardownChannel() {
+      if (channel) {
+        supabaseClient.removeChannel(channel);
+        channel = null;
+      }
+    }
+
+    // ======================== Authentication ========================
+    async function initAuth() {
+      const { data: { session } } = await supabaseClient.auth.getSession();
+      if (session) showApp();
+      else showLogin();
+
+      supabaseClient.auth.onAuthStateChange((event, session) => {
+        if (event === 'SIGNED_IN' && session) showApp();
+        if (event === 'SIGNED_OUT') showLogin();
+      });
+    }
+
+    async function showApp() {
+      $('login-view').classList.add('hidden');
+      $('app-view').classList.remove('hidden');
+      setSync(null); // กลับเป็น "กำลังเชื่อมต่อ…"
+
+      // โหลด/สร้างแมตช์ของตัวเอง แล้วแสดงรหัสแมตช์ (ถ้ายังไม่รัน SQL ใหม่ จะ error ชัดเจน)
+      const ok = await ensureOwnMatch();
+      if (!ok) {
+        setSync(false);
+        return;
+      }
+      updateMatchCodeDisplay();
+      initRealtime();
+    }
+
+    function showLogin() {
+      $('app-view').classList.add('hidden');
+      $('login-view').classList.remove('hidden');
+      // รีเซ็ตปุ่มล็อกอิน (กันค้างเป็น "กำลังเข้าสู่ระบบ…" หลัง logout)
+      const btn = $('login-btn');
+      btn.disabled = false;
+      btn.textContent = 'เข้าสู่ระบบ';
+      $('login-error').classList.add('hidden');
+      myMatchId = null;
+      myMatchCode = null;
+      teardownChannel();
+    }
+
+    async function handleLogin(e) {
+      e.preventDefault();
+      const btn = $('login-btn');
+      const errEl = $('login-error');
+      errEl.classList.add('hidden');
+      btn.disabled = true;
+      btn.textContent = 'กำลังเข้าสู่ระบบ…';
+
+      const username = $('login-username').value.trim().toLowerCase();
+      const password = $('login-password').value;
+
+      const loginFail = (msg) => {
+        errEl.textContent = msg;
+        errEl.classList.remove('hidden');
+        btn.disabled = false;
+        btn.textContent = 'เข้าสู่ระบบ';
+      };
+
+      if (!username) return loginFail('กรุณากรอกชื่อผู้ใช้');
+
+      const { data, error } = await supabaseClient.functions.invoke('public-api', {
+        body: { action: 'login', username, password },
+      });
+      if (error || !data?.session) return loginFail('ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง');
+
+      const { error: sessionError } = await supabaseClient.auth.setSession(data.session);
+      if (sessionError) return loginFail('เข้าสู่ระบบไม่สำเร็จ: ' + sessionError.message);
+      // สำเร็จ: onAuthStateChange จะเรียก showApp() ให้อัตโนมัติ
+    }
+
+    async function handleLogout() {
+      await supabaseClient.auth.signOut();
+    }
+
+    // ======================== แอคชันปุ่ม ========================
+    function currentPlayer() { return state.current_turn; }
+    function otherPlayer() { return state.current_turn === 1 ? 2 : 1; }
+
+    function getSettings() {
+      const raw = state.settings || {};
+      const bp = { ...DEFAULT_SETTINGS.ball_points, ...(raw.ball_points || {}) };
+      const fp = Array.isArray(raw.foul_points) && raw.foul_points.length === 4
+        ? raw.foul_points.map((v, i) => (Number.isFinite(Number(v)) && Number(v) >= 0 ? Math.trunc(Number(v)) : DEFAULT_FOUL_POINTS[i]))
+        : [...DEFAULT_FOUL_POINTS];
+      return {
+        mode: raw.mode === 'electric' ? 'electric' : 'competition',
+        ball_points: bp,
+        miss_penalty: Number.isFinite(Number(raw.miss_penalty)) && Number(raw.miss_penalty) >= 0 ? Math.trunc(Number(raw.miss_penalty)) : 2,
+        foul_points: fp,
+      };
+    }
+
+    function pushUndoSnapshot() {
+      undoStack.push({
+        player1_score: state.player1_score,
+        player2_score: state.player2_score,
+        player1_frames: state.player1_frames,
+        player2_frames: state.player2_frames,
+        current_turn: state.current_turn,
+        current_break: state.current_break,
+      });
+      if (undoStack.length > 15) undoStack.shift();
+      updateUndoBtn();
+    }
+
+    function updateUndoBtn() {
+      const btn = $('undo-btn');
+      if (btn) btn.disabled = undoStack.length === 0;
+    }
+
+    async function undoLast() {
+      if (undoStack.length === 0) return;
+      const prev = undoStack.pop();
+      updateUndoBtn();
+      await commit(prev);
+      showToast('ย้อนกลับ 1 ขั้นตอนแล้ว');
+    }
+
+    // กดแต้มลูกสี -> เพิ่มให้ผู้เล่นที่กำลังแทง + เพิ่มในเบรก
+    async function addBallPoints(color) {
+      pushUndoSnapshot();
+      const s = getSettings();
+      const points = Number(s.ball_points[color] ?? 1);
+      const p = currentPlayer();
+      const patch = {};
+      patch['player' + p + '_score'] = state['player' + p + '_score'] + points;
+      patch.current_break = state.current_break + points;
+      await commit(patch);
+    }
+
+    // ฟาวล์ -> แต้มให้อีกฝั่ง + รีเซ็ตเบรก + สลับตา (กฎมาตรฐานสนุกเกอร์)
+    async function foul(points) {
+      pushUndoSnapshot();
+      const opp = otherPlayer();
+      const patch = {};
+      patch['player' + opp + '_score'] = state['player' + opp + '_score'] + points;
+      patch.current_break = 0;
+      patch.current_turn = opp;
+      await commit(patch);
+    }
+
+    // พลาด (โหมดไฟฟ้า) -> เพิ่มแต้มให้อีกฝั่ง + รีเซ็ตเบรก + สลับตา
+    async function missBall() {
+      pushUndoSnapshot();
+      const s = getSettings();
+      const penalty = Number(s.miss_penalty ?? 2);
+      const opp = otherPlayer();
+      const patch = {};
+      patch['player' + opp + '_score'] = state['player' + opp + '_score'] + penalty;
+      patch.current_break = 0;
+      patch.current_turn = opp;
+      await commit(patch);
+    }
+
+    // ลูกสุดท้าย (โหมดไฟฟ้า) -> เพิ่มแต้มที่ตกลงกันให้คนที่กำลังแทง (ไม่ชนเบรก)
+    async function lastBall(points) {
+      pushUndoSnapshot();
+      const p = currentPlayer();
+      const patch = {};
+      patch['player' + p + '_score'] = state['player' + p + '_score'] + points;
+      await commit(patch);
+    }
+
+    // สลับไม้ (ไม่รีเซ็ตเบรก — ใช้ปุ่มรีเซ็ตเบรกแยกต่างหาก)
+    async function switchTurn() {
+      pushUndoSnapshot();
+      await commit({ current_turn: otherPlayer() });
+    }
+
+    async function setTurn(playerNum) {
+      if (state.current_turn === playerNum) return;
+      pushUndoSnapshot();
+      await commit({ current_turn: playerNum });
+    }
+
+    // รีเซ็ตเบรก
+    async function resetBreak() {
+      pushUndoSnapshot();
+      await commit({ current_break: 0 });
+    }
+
+    // สลับโหมดนับแต้ม (การแข่งขัน / ไฟฟ้า) — โหลดค่าเริ่มต้นของโหมดนั้น
+    async function setMode(mode) {
+      const def = MODE_DEFAULTS[mode];
+      if (!def) return;
+      const s = getSettings();
+      const patch = {
+        settings: {
+          ...s,
+          mode,
+          ball_points: { ...def.ball_points },
+          miss_penalty: def.miss_penalty,
+          foul_points: [...(s.foul_points || DEFAULT_FOUL_POINTS)],
+        },
+      };
+      await commit(patch);
+    }
+
+    // จบเฟรม -> เพิ่มเฟรมให้ผู้ชนะ + รีเซ็ตคะแนน/เบรก + ผู้ชนะแทงเปิดเฟรมถัดไป
+    async function endFrame(winner) {
+      pushUndoSnapshot();
+      const patch = {};
+      patch['player' + winner + '_frames'] = state['player' + winner + '_frames'] + 1;
+      patch.player1_score = 0;
+      patch.player2_score = 0;
+      patch.current_break = 0;
+      patch.current_turn = winner;
+      await commit(patch);
+    }
+
+    // แมตช์ใหม่ -> รีเซ็ตทุกอย่าง (คงชื่อผู้เล่น + โหมด/แต้มที่ตั้งไว้)
+    async function newMatch() {
+      pushUndoSnapshot();
+      await commit({
+        player1_score: 0,
+        player2_score: 0,
+        player1_frames: 0,
+        player2_frames: 0,
+        current_break: 0,
+        current_turn: 1,
+      });
+    }
+
+    // ======================== Render ========================
+    function render() {
+      setInputValue('name-1', state.player1_name);
+      setInputValue('name-2', state.player2_name);
+
+      $('score-1').textContent = state.player1_score;
+      $('score-2').textContent = state.player2_score;
+      $('frames-1').textContent = state.player1_frames;
+      $('frames-2').textContent = state.player2_frames;
+      $('break-value').textContent = state.current_break;
+
+      // ไฮไลต์ผู้เล่นที่กำลังแทง (Style #6 Carbon & Crimson)
+      for (let i = 1; i <= 2; i++) {
+        const isActive = state.current_turn === i;
+        const card = $('card-' + i);
+        card.classList.toggle('player-card-active', isActive);
+        card.classList.toggle('player-card-idle', !isActive);
+        $('card-bar-' + i).classList.toggle('hidden', !isActive);
+        $('turn-badge-' + i).classList.toggle('hidden', !isActive);
+      }
+
+      const s = getSettings();
+      $('mode-competition').className = modeBtnClass(s.mode === 'competition');
+      $('mode-electric').className = modeBtnClass(s.mode === 'electric');
+      $('mode-hint').textContent = s.mode === 'electric'
+        ? '⚡ โหมดไฟฟ้า: แทงลง +แต้ม · พลาดเพิ่มให้อีกฝั่ง +' + s.miss_penalty + ' แต้ม'
+        : '🏆 โหมดการแข่งขัน: แตะการ์ดผู้เล่นเพื่อสลับไม้ได้ทันที';
+      $('foul-section').classList.toggle('hidden', s.mode !== 'competition');
+      $('miss-section').classList.toggle('hidden', s.mode !== 'electric');
+      $('miss-penalty-label').textContent = s.miss_penalty;
+
+      // แสดงค่าแต้มบนปุ่มลูกสี
+      document.querySelectorAll('.ball-btn').forEach((btn) => {
+        const v = Number(s.ball_points[btn.dataset.color] ?? 1);
+        const val = btn.querySelector('.ball-val');
+        if (val) val.textContent = '+' + v;
+      });
+
+      // แสดงค่าแต้มบนปุ่มฟาวล์ทั้ง 4 ปุ่ม
+      document.querySelectorAll('.foul-btn').forEach((btn) => {
+        const idx = parseInt(btn.dataset.foulIdx, 10);
+        const pts = s.foul_points[idx] ?? DEFAULT_FOUL_POINTS[idx];
+        btn.dataset.foul = String(pts);
+        const val = btn.querySelector('.foul-val');
+        if (val) val.textContent = '+' + pts;
+      });
+
+      updateUndoBtn();
+    }
+
+    function modeBtnClass(active) {
+      return 'mode-btn flex-1 sm:flex-none px-3 py-1.5 rounded-lg font-bold text-xs active:scale-95 transition ' +
+        (active ? 'bg-rose-600 text-white shadow' : 'text-slate-400 hover:text-white');
+    }
+
+    function setInputValue(id, value) {
+      const el = $(id);
+      if (document.activeElement !== el) el.value = value;
+    }
+
+    // ======================== UI เบ็ดเตล็ด ========================
+    function setSync(status) {
+      const dot = $('sync-dot');
+      const text = $('sync-text');
+      if (status === true) {
+        dot.className = 'w-2 h-2 rounded-full bg-emerald-400';
+        text.textContent = 'สด';
+      } else if (status === false) {
+        dot.className = 'w-2 h-2 rounded-full bg-rose-500';
+        text.textContent = 'หลุด';
+      } else {
+        dot.className = 'w-2 h-2 rounded-full bg-amber-400';
+        text.textContent = 'เชื่อมต่อ…';
+      }
+    }
+
+    let toastTimer = null;
+    function showToast(msg, ok = true) {
+      const t = $('toast');
+      t.textContent = msg;
+      t.className = 'fixed bottom-6 left-1/2 -translate-x-1/2 z-[60] text-sm font-semibold px-5 py-2.5 rounded-full shadow-2xl whitespace-nowrap ' +
+        (ok ? 'bg-[#151820] border border-rose-500/60 text-white' : 'bg-rose-950 border border-rose-500 text-rose-100');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => t.classList.add('hidden'), 2500);
+    }
+
+    function openModal(id) { $(id).classList.remove('hidden'); }
+    function closeModal(id) { $(id).classList.add('hidden'); }
+
+    // ======================== ธีมสกอร์ ========================
+    const THEME_PRESETS = [
+      { name: 'แชมเปียนชิป (แดง)', accent: '#e11d48', score_color: '#ffffff', break_color: '#e11d48' },
+      { name: 'เขียวคลาสสิก', accent: '#34d399', score_color: '#fbbf24', break_color: '#fbbf24' },
+      { name: 'ทองมาสเตอร์', accent: '#f59e0b', score_color: '#fef08a', break_color: '#f59e0b' },
+      { name: 'น้ำเงินโปร', accent: '#3b82f6', score_color: '#ffffff', break_color: '#3b82f6' },
+      { name: 'ม่วงนีออน', accent: '#a855f7', score_color: '#ffffff', break_color: '#a855f7' },
+      { name: 'เงินมินิมอล', accent: '#cbd5e1', score_color: '#ffffff', break_color: '#e2e8f0' },
+    ];
+
+    let pendingTheme = { ...DEFAULT_THEME };
+
+    function getTheme() {
+      return { ...DEFAULT_THEME, ...(state.theme || {}) };
+    }
+
+    function initThemePresets() {
+      const container = $('theme-presets');
+      container.innerHTML = '';
+      THEME_PRESETS.forEach((p) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'bg-[#0b0d11] hover:bg-white/10 border border-white/10 active:scale-95 transition rounded-xl py-2 px-3 font-bold text-xs flex items-center gap-2';
+        btn.innerHTML =
+          '<span class="w-3.5 h-3.5 rounded-full shrink-0 border border-white/20" style="background:' + p.accent + '"></span>' +
+          '<span class="truncate">' + p.name + '</span>';
+        btn.addEventListener('click', () => {
+          pendingTheme.accent = p.accent;
+          pendingTheme.score_color = p.score_color;
+          pendingTheme.break_color = p.break_color;
+          $('theme-accent').value = p.accent;
+          $('theme-score').value = p.score_color;
+          $('theme-break').value = p.break_color;
+          updateThemePreview();
+        });
+        container.appendChild(btn);
+      });
+    }
+
+    function openThemeModal() {
+      const t = getTheme();
+      pendingTheme = { ...t };
+      setThemePosition(t.bar_position === 'top' ? 'top' : 'bottom');
+      $('theme-accent').value = t.accent;
+      $('theme-score').value = t.score_color;
+      $('theme-break').value = t.break_color;
+      updateThemePreview();
+      openModal('theme-modal');
+    }
+
+    function setThemePosition(pos) {
+      pendingTheme.bar_position = pos;
+      $('theme-pos-top').className = themePosClass(pos === 'top');
+      $('theme-pos-bottom').className = themePosClass(pos === 'bottom');
+    }
+
+    function themePosClass(active) {
+      return 'theme-pos-btn rounded-xl py-2.5 font-bold text-sm active:scale-95 transition ' +
+        (active ? 'bg-rose-600 text-white' : 'bg-[#0b0d11] border border-white/10 hover:bg-white/10 text-slate-300');
+    }
+
+    function updateThemePreview() {
+      $('theme-preview-bar').style.borderTopColor = pendingTheme.accent;
+      $('theme-preview-score').style.color = pendingTheme.score_color;
+      $('theme-preview-score').style.borderColor = pendingTheme.accent;
+      $('theme-preview-break').style.backgroundColor = pendingTheme.break_color;
+    }
+
+    // ======================== ตั้งค่าแต้ม ========================
+    function openSettingsModal() {
+      const s = getSettings();
+      $('settings-mode-label').textContent = s.mode === 'electric' ? 'โหมดไฟฟ้า' : 'โหมดการแข่งขัน';
+      $('pt-red').value = s.ball_points[1];
+      $('pt-yellow').value = s.ball_points[2];
+      $('pt-green').value = s.ball_points[3];
+      $('pt-brown').value = s.ball_points[4];
+      $('pt-blue').value = s.ball_points[5];
+      $('pt-pink').value = s.ball_points[6];
+      $('pt-black').value = s.ball_points[7];
+      $('pt-miss').value = s.miss_penalty;
+      for (let i = 0; i < 4; i++) {
+        $('pt-foul-' + i).value = s.foul_points[i];
+      }
+      $('settings-error').classList.add('hidden');
+      openModal('settings-modal');
+    }
+
+    async function handleSaveSettings() {
+      const errEl = $('settings-error');
+      errEl.classList.add('hidden');
+
+      const ids = ['pt-red', 'pt-yellow', 'pt-green', 'pt-brown', 'pt-blue', 'pt-pink', 'pt-black', 'pt-miss'];
+      const vals = ids.map((id) => parseInt($(id).value, 10));
+      const foulVals = [0, 1, 2, 3].map((i) => parseInt($('pt-foul-' + i).value, 10));
+      if (vals.some((v) => isNaN(v) || v < 0) || foulVals.some((v) => isNaN(v) || v < 0)) {
+        errEl.textContent = 'กรุณากรอกแต้มเป็นตัวเลขตั้งแต่ 0 ขึ้นไป';
+        errEl.classList.remove('hidden');
+        return;
+      }
+
+      const s = getSettings();
+      await commit({
+        settings: {
+          ...s,
+          ball_points: { 1: vals[0], 2: vals[1], 3: vals[2], 4: vals[3], 5: vals[4], 6: vals[5], 7: vals[6] },
+          miss_penalty: vals[7],
+          foul_points: foulVals,
+        },
+      });
+      closeModal('settings-modal');
+      showToast('บันทึกตั้งค่าแต้มแล้ว');
+    }
+
+    // ======================== Event Listeners ========================
+    // ล็อกอิน / ล็อกเอาต์
+    $('login-form').addEventListener('submit', handleLogin);
+    $('logout-btn').addEventListener('click', handleLogout);
+
+    // คัดลอกข้อความ (มี fallback สำหรับ file:// ที่ clipboard API ใช้ไม่ได้)
+    async function copyText(text) {
+      try {
+        await navigator.clipboard.writeText(text);
+        return true;
+      } catch (_) {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        try {
+          document.execCommand('copy');
+          document.body.removeChild(ta);
+          return true;
+        } catch (_) {
+          document.body.removeChild(ta);
+          return false;
+        }
+      }
+    }
+
+    function getOverlayPreviewUrl() {
+      try {
+        return new URL('overlay.html?match=' + (myMatchCode || ''), location.href).href;
+      } catch (_) {
+        return 'overlay.html?match=' + (myMatchCode || '');
+      }
+    }
+
+    function openObsGuideModal() {
+      const link = updateMatchCodeDisplay();
+      $('obs-guide-code').textContent = myMatchCode || '—';
+      $('obs-guide-link').textContent = link || getOverlayPreviewUrl();
+      openModal('obs-guide-modal');
+    }
+
+    $('open-obs-guide-btn').addEventListener('click', openObsGuideModal);
+    $('obs-guide-close-btn').addEventListener('click', () => closeModal('obs-guide-modal'));
+    $('obs-guide-x-btn').addEventListener('click', () => closeModal('obs-guide-modal'));
+
+    $('obs-copy-code-btn').addEventListener('click', async () => {
+      if (!myMatchCode) return;
+      const ok = await copyText(myMatchCode);
+      showToast(ok ? 'คัดลอกรหัสแมตช์แล้ว' : 'คัดลอกไม่สำเร็จ', ok);
+    });
+
+    $('obs-open-preview-btn').addEventListener('click', () => {
+      if (!myMatchCode) { showToast('ยังไม่มีรหัสแมตช์', false); return; }
+      window.open(getOverlayPreviewUrl(), '_blank', 'noopener');
+    });
+
+    // คัดลอกลิงก์ Overlay (พร้อมรหัสแมตช์)
+    $('copy-match-link-btn').addEventListener('click', async () => {
+      const link = updateMatchCodeDisplay();
+      const text = link || getOverlayPreviewUrl();
+      const ok = await copyText(text);
+      showToast(ok ? 'คัดลอกลิงก์ Overlay แล้ว — วางใน OBS ได้เลย' : 'คัดลอกไม่ได้ — เลือกคัดลอกจากกล่องด้านบนเองได้', ok);
+    });
+
+    // แต้มลูกสี (ตามสีลูก -> แต้มตามที่ตั้งค่าไว้)
+    document.querySelectorAll('.ball-btn').forEach((btn) => {
+      btn.addEventListener('click', () => addBallPoints(parseInt(btn.dataset.color, 10)));
+    });
+
+    // โหมดนับแต้ม
+    $('mode-competition').addEventListener('click', () => setMode('competition'));
+    $('mode-electric').addEventListener('click', () => setMode('electric'));
+
+    // พลาด + ลูกสุดท้าย (โหมดไฟฟ้า)
+    $('miss-btn').addEventListener('click', missBall);
+    $('lastball-btn').addEventListener('click', () => {
+      $('lastball-player').textContent = state['player' + currentPlayer() + '_name'];
+      $('lastball-points').value = '';
+      $('lastball-error').classList.add('hidden');
+      openModal('lastball-modal');
+      setTimeout(() => $('lastball-points').focus(), 50);
+    });
+    $('lastball-cancel-btn').addEventListener('click', () => closeModal('lastball-modal'));
+    $('lastball-confirm-btn').addEventListener('click', async () => {
+      const pts = parseInt($('lastball-points').value, 10);
+      if (isNaN(pts) || pts < 1) {
+        $('lastball-error').textContent = 'กรุณากรอกแต้มเป็นตัวเลขตั้งแต่ 1 ขึ้นไป';
+        $('lastball-error').classList.remove('hidden');
+        return;
+      }
+      await lastBall(pts);
+      closeModal('lastball-modal');
+    });
+
+    // ฟาวล์ (อ่านค่าล่าสุดจากปุ่ม)
+    document.querySelectorAll('.foul-btn').forEach((btn) => {
+      btn.addEventListener('click', () => foul(parseInt(btn.dataset.foul, 10) || 4));
+    });
+
+    // แตะการ์ดผู้เล่นเพื่อสลับไม้ได้ทันที (ยกเว้นตอนแตะช่องชื่อ)
+    [1, 2].forEach((p) => {
+      $('card-' + p).addEventListener('click', (e) => {
+        if (e.target.tagName === 'INPUT') return;
+        setTurn(p);
+      });
+    });
+
+    // ปุ่มควบคุม
+    $('undo-btn').addEventListener('click', undoLast);
+    $('switch-turn-btn').addEventListener('click', switchTurn);
+    $('reset-break-btn').addEventListener('click', resetBreak);
+
+    // จบเฟรม (เปิด modal เลือกผู้ชนะ)
+    $('end-frame-btn').addEventListener('click', () => {
+      $('endframe-p1-name').textContent = state.player1_name;
+      $('endframe-p2-name').textContent = state.player2_name;
+      openModal('endframe-modal');
+    });
+    $('endframe-cancel-btn').addEventListener('click', () => closeModal('endframe-modal'));
+    document.querySelectorAll('.endframe-winner-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        endFrame(parseInt(btn.dataset.winner, 10));
+        closeModal('endframe-modal');
+      });
+    });
+
+    // แมตช์ใหม่ (modal ยืนยัน)
+    $('new-match-btn').addEventListener('click', () => openModal('newmatch-modal'));
+    $('newmatch-cancel-btn').addEventListener('click', () => closeModal('newmatch-modal'));
+    $('newmatch-confirm-btn').addEventListener('click', () => {
+      newMatch();
+      closeModal('newmatch-modal');
+    });
+
+    // ธีมสกอร์ (modal)
+    $('theme-btn').addEventListener('click', openThemeModal);
+    $('theme-pos-top').addEventListener('click', () => setThemePosition('top'));
+    $('theme-pos-bottom').addEventListener('click', () => setThemePosition('bottom'));
+    $('theme-accent').addEventListener('input', (e) => { pendingTheme.accent = e.target.value; updateThemePreview(); });
+    $('theme-score').addEventListener('input', (e) => { pendingTheme.score_color = e.target.value; updateThemePreview(); });
+    $('theme-break').addEventListener('input', (e) => { pendingTheme.break_color = e.target.value; updateThemePreview(); });
+    $('theme-cancel-btn').addEventListener('click', () => closeModal('theme-modal'));
+    $('theme-reset-btn').addEventListener('click', () => {
+      pendingTheme = { ...DEFAULT_THEME };
+      setThemePosition('bottom');
+      $('theme-accent').value = pendingTheme.accent;
+      $('theme-score').value = pendingTheme.score_color;
+      $('theme-break').value = pendingTheme.break_color;
+      updateThemePreview();
+    });
+    $('theme-save-btn').addEventListener('click', async () => {
+      await commit({ theme: { ...pendingTheme } });
+      closeModal('theme-modal');
+      showToast('บันทึกธีมแล้ว — Overlay อัปเดตอัตโนมัติ');
+    });
+
+    // ตั้งค่าแต้ม (modal)
+    $('settings-btn').addEventListener('click', openSettingsModal);
+    $('settings-cancel-btn').addEventListener('click', () => closeModal('settings-modal'));
+    $('settings-save-btn').addEventListener('click', handleSaveSettings);
+
+    // แก้ไขคะแนนด้วยตนเอง (modal)
+    $('edit-score-btn').addEventListener('click', () => {
+      $('edit-p1-label').textContent = state.player1_name + ' (คะแนน / เฟรม)';
+      $('edit-p2-label').textContent = state.player2_name + ' (คะแนน / เฟรม)';
+      $('edit-p1-score').value = state.player1_score;
+      $('edit-p2-score').value = state.player2_score;
+      $('edit-p1-frames').value = state.player1_frames;
+      $('edit-p2-frames').value = state.player2_frames;
+      openModal('edit-modal');
+    });
+    $('edit-cancel-btn').addEventListener('click', () => closeModal('edit-modal'));
+    $('edit-save-btn').addEventListener('click', async () => {
+      const values = ['edit-p1-score', 'edit-p2-score', 'edit-p1-frames', 'edit-p2-frames'].map((id) =>
+        parseInt($(id).value, 10)
+      );
+      if (values.some((v) => isNaN(v) || v < 0)) {
+        showToast('กรุณากรอกตัวเลขที่ไม่ติดลบ', false);
+        return;
+      }
+      await commit({
+        player1_score: values[0],
+        player2_score: values[1],
+        player1_frames: values[2],
+        player2_frames: values[3],
+      });
+      closeModal('edit-modal');
+      showToast('บันทึกคะแนนแล้ว');
+    });
+
+    // เปลี่ยนชื่อผู้เล่น (บันทึกเมื่อออกจากช่อง / กด Enter)
+    ['name-1', 'name-2'].forEach((id) => {
+      const input = $(id);
+      input.addEventListener('change', async () => {
+        const p = id.endsWith('1') ? 1 : 2;
+        const name = input.value.trim();
+        if (!name) { input.value = state['player' + p + '_name']; return; }
+        const patch = {};
+        patch['player' + p + '_name'] = name;
+        applyState(patch);
+        const { error } = await pushState(patch);
+        if (error) {
+          showToast('บันทึกชื่อไม่สำเร็จ: ' + error.message, false);
+          await fetchState(); // ดึงค่าจริงกลับมา กันหน้าจอเพี้ยน
+        }
+      });
+      input.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') input.blur();
+      });
+    });
+
+    // ปิด modal เมื่อแตะพื้นหลังสีดำ
+    ['obs-guide-modal', 'edit-modal', 'endframe-modal', 'newmatch-modal', 'theme-modal', 'settings-modal', 'lastball-modal'].forEach((id) => {
+      $(id).addEventListener('click', (e) => { if (e.target === $(id)) closeModal(id); });
+    });
+
+    // สร้างปุ่มธีมสำเร็จรูปตอนโหลด
+    initThemePresets();
+
+    // ======================== เริ่มการทำงาน ========================
+    initAuth();
+  </script>
+</body>
+</html>

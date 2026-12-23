@@ -1,0 +1,1461 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>Admin — Snooker Scoreboard</title>
+  <!-- TailwindCSS เวอร์ชัน production (build ล่วงหน้า — สร้างใหม่ได้ด้วย build/build.sh) -->
+  <link rel="stylesheet" href="tailwind.css" />
+  <!-- Supabase JS Client v2 ผ่าน CDN -->
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <style>
+    button, input { touch-action: manipulation; }
+    input { user-select: text; }
+    body {
+      background-color: #0b0d11;
+      background-image:
+        radial-gradient(ellipse 80% 45% at 50% -10%, rgba(225, 29, 72, 0.14), transparent 70%),
+        repeating-linear-gradient(135deg, rgba(255, 255, 255, 0.015) 0px, rgba(255, 255, 255, 0.015) 2px, transparent 2px, transparent 6px);
+    }
+    .carbon-panel {
+      background: linear-gradient(180deg, #171b24 0%, #11141c 100%);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+    }
+    .tabular-nums { font-variant-numeric: tabular-nums; }
+  </style>
+</head>
+<body class="text-white min-h-screen select-none antialiased">
+
+  <!-- ============================================================
+       หน้า Login (Style #6 Championship Carbon & Crimson)
+  ============================================================ -->
+  <div id="login-view" class="hidden min-h-screen flex items-center justify-center p-4">
+    <div class="w-full max-w-sm carbon-panel rounded-3xl p-8 relative overflow-hidden">
+      <div class="absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-transparent via-rose-500 to-transparent"></div>
+      <div class="text-center mb-7">
+        <div class="w-14 h-14 mx-auto mb-3 rounded-2xl bg-gradient-to-br from-rose-600 to-rose-800 flex items-center justify-center shadow-lg shadow-rose-900/40 border border-rose-400/30 text-2xl">👑</div>
+        <div class="text-[11px] font-bold tracking-[0.25em] text-rose-400 uppercase">NUBSNOOK MASTERS</div>
+        <h1 class="text-2xl font-black tracking-tight mt-1">Admin Panel</h1>
+        <p class="text-slate-400 text-xs mt-1">เข้าสู่ระบบเพื่อจัดการคะแนน แต้ม และบัญชีกรรมการ</p>
+      </div>
+
+      <form id="login-form" class="space-y-4">
+        <div>
+          <label class="block text-xs font-semibold text-slate-400 mb-1.5 uppercase tracking-wider" for="login-username">ชื่อผู้ใช้</label>
+          <input id="login-username" type="text" required autocomplete="username" maxlength="20" placeholder="เช่น admin"
+                 class="w-full bg-[#0b0d11] border border-white/10 rounded-xl px-4 py-3 text-base focus:outline-none focus:border-rose-500 focus:ring-2 focus:ring-rose-500/30 placeholder-slate-600 transition" />
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-slate-400 mb-1.5 uppercase tracking-wider" for="login-password">รหัสผ่าน</label>
+          <input id="login-password" type="password" required autocomplete="current-password" placeholder="••••••••"
+                 class="w-full bg-[#0b0d11] border border-white/10 rounded-xl px-4 py-3 text-base focus:outline-none focus:border-rose-500 focus:ring-2 focus:ring-rose-500/30 placeholder-slate-600 transition" />
+        </div>
+        <p id="login-error" class="hidden text-rose-400 text-xs font-semibold bg-rose-950/50 border border-rose-500/30 rounded-xl px-3 py-2"></p>
+        <button id="login-btn" type="submit"
+                class="w-full bg-gradient-to-r from-rose-600 to-rose-500 hover:from-rose-500 hover:to-rose-400 active:scale-[0.98] transition text-white font-black text-base rounded-xl py-3.5 shadow-lg shadow-rose-900/40">
+          เข้าสู่ระบบ
+        </button>
+      </form>
+
+      <p class="text-[11px] text-slate-500 text-center mt-6 leading-relaxed">
+        สำหรับผู้ดูแลระบบเท่านั้น · เฉพาะบัญชีบทบาท <b class="text-slate-300">admin</b>
+      </p>
+    </div>
+  </div>
+
+  <!-- ============================================================
+       หน้า "ไม่มีสิทธิ์"
+  ============================================================ -->
+  <div id="forbidden-view" class="hidden min-h-screen flex items-center justify-center p-4">
+    <div class="w-full max-w-sm carbon-panel rounded-3xl p-8 text-center">
+      <div class="text-5xl mb-3">⛔</div>
+      <h1 class="text-xl font-black">ไม่มีสิทธิ์ใช้งาน</h1>
+      <p class="text-slate-400 text-sm mt-2 leading-relaxed">
+        บัญชีของคุณไม่ใช่แอดมิน จึงไม่สามารถเข้าถึงแผงควบคุมนี้ได้<br/><br/>
+        <span id="forbidden-hint" class="text-xs text-slate-500"></span>
+      </p>
+      <button id="forbidden-logout-btn"
+              class="mt-6 w-full bg-white/5 hover:bg-white/10 border border-white/10 rounded-xl py-3 font-bold active:scale-95 transition">
+        ออกจากระบบ
+      </button>
+    </div>
+  </div>
+
+  <!-- ============================================================
+       หน้า Admin (Style #6 Championship Carbon & Crimson)
+  ============================================================ -->
+  <div id="admin-view" class="hidden min-h-screen flex items-start justify-center p-3 sm:p-6 pt-6">
+    <div class="w-full max-w-5xl carbon-panel rounded-3xl p-5 sm:p-7 relative overflow-hidden">
+      <div class="absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-transparent via-rose-500 to-transparent"></div>
+
+      <!-- หัวข้อ -->
+      <header class="flex items-center justify-between gap-3 mb-6">
+        <div class="flex items-center gap-3">
+          <div class="w-11 h-11 rounded-2xl bg-gradient-to-br from-rose-600 to-rose-800 border border-rose-400/30 flex items-center justify-center text-xl shadow-lg">👑</div>
+          <div>
+            <div class="flex items-center gap-2">
+              <h1 class="text-lg sm:text-xl font-black tracking-wide">NUBSNOOK ADMIN</h1>
+              <span class="text-[10px] font-black uppercase tracking-widest bg-rose-600/20 border border-rose-500/40 text-rose-300 px-2 py-0.5 rounded-full">Masters</span>
+            </div>
+            <p class="text-xs text-slate-400 mt-0.5">ปรับแก้คะแนน แต้มลูกสี แต้มฟาวล์ ทุกโต๊ะ และจัดการบัญชีกรรมการ</p>
+          </div>
+        </div>
+        <button id="logout-btn"
+                class="bg-white/5 hover:bg-white/10 border border-white/10 active:scale-95 transition text-xs sm:text-sm font-semibold rounded-xl px-4 py-2 shrink-0">
+          ออกจากระบบ
+        </button>
+      </header>
+
+      <!-- แถบ Tab 3 หมวด -->
+      <div class="flex flex-wrap gap-2 mb-6 bg-[#0b0d11] border border-white/10 p-1.5 rounded-2xl">
+        <button id="tab-matches-btn" type="button"
+                class="tab-btn flex-1 sm:flex-none sm:px-5 py-2.5 rounded-xl font-bold text-xs sm:text-sm active:scale-95 transition">
+          🎱 จัดการแมตช์ &amp; แต้ม
+        </button>
+        <button id="tab-list-btn" type="button"
+                class="tab-btn flex-1 sm:flex-none sm:px-5 py-2.5 rounded-xl font-bold text-xs sm:text-sm active:scale-95 transition">
+          👥 รายชื่อผู้ใช้
+        </button>
+        <button id="tab-create-btn" type="button"
+                class="tab-btn flex-1 sm:flex-none sm:px-5 py-2.5 rounded-xl font-bold text-xs sm:text-sm active:scale-95 transition">
+          ➕ สร้างบัญชี
+        </button>
+      </div>
+
+      <!-- ====== Tab 1: จัดการแมตช์ & แต้ม (ปรับแก้ได้ทุกแต้ม) ====== -->
+      <section id="tab-matches" class="tab-panel">
+        <!-- KPI Cards -->
+        <div class="grid grid-cols-3 gap-2.5 sm:gap-4 mb-5">
+          <div class="bg-[#0b0d11] border border-white/10 rounded-2xl p-3.5 sm:p-4">
+            <div class="text-[11px] font-bold uppercase tracking-wider text-slate-400">โต๊ะทั้งหมด</div>
+            <div id="kpi-total-matches" class="tabular-nums text-2xl sm:text-3xl font-black text-white mt-1">0</div>
+          </div>
+          <div class="bg-[#0b0d11] border border-white/10 rounded-2xl p-3.5 sm:p-4">
+            <div class="text-[11px] font-bold uppercase tracking-wider text-rose-400">โหมดแข่งขัน</div>
+            <div id="kpi-comp-matches" class="tabular-nums text-2xl sm:text-3xl font-black text-rose-400 mt-1">0</div>
+          </div>
+          <div class="bg-[#0b0d11] border border-white/10 rounded-2xl p-3.5 sm:p-4">
+            <div class="text-[11px] font-bold uppercase tracking-wider text-amber-400">โหมดไฟฟ้า</div>
+            <div id="kpi-elec-matches" class="tabular-nums text-2xl sm:text-3xl font-black text-amber-400 mt-1">0</div>
+          </div>
+        </div>
+
+        <!-- แถบค้นหา + ตั้งค่าแต้มทุกโต๊ะ + รีเฟรช -->
+        <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 mb-4">
+          <input id="match-search" type="text" placeholder="ค้นหาชื่อผู้ใช้ / ชื่อผู้เล่น / รหัสแมตช์…"
+                 class="flex-1 bg-[#0b0d11] border border-white/10 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:border-rose-500 placeholder-slate-500" />
+          <div class="flex gap-2 shrink-0">
+            <button id="bulk-points-btn" type="button"
+                    class="flex-1 sm:flex-none bg-rose-600/20 hover:bg-rose-600/30 border border-rose-500/40 text-rose-300 active:scale-95 transition text-xs sm:text-sm font-bold rounded-xl px-4 py-2.5">
+              ⚙️ ตั้งค่าแต้มทุกโต๊ะ
+            </button>
+            <button id="refresh-matches-btn" type="button"
+                    class="bg-white/5 hover:bg-white/10 border border-white/10 active:scale-95 transition text-xs sm:text-sm font-semibold rounded-xl px-4 py-2.5">
+              🔄 รีเฟรช
+            </button>
+          </div>
+        </div>
+
+        <p id="matches-loading" class="hidden text-sm text-slate-400 py-8 text-center">กำลังโหลดรายการแมตช์ทุกโต๊ะ…</p>
+        <p id="matches-empty" class="hidden text-sm text-slate-400 py-8 text-center">ยังไม่มีแมตช์ในระบบ (กรรมการต้องล็อกอินเข้าหน้า Controller อย่างน้อย 1 ครั้ง)</p>
+        <div id="match-list" class="space-y-3"></div>
+      </section>
+
+      <!-- ====== Tab 2: รายชื่อผู้ใช้ ====== -->
+      <section id="tab-list" class="tab-panel hidden">
+        <div class="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2.5 mb-4">
+          <div class="flex items-center gap-2.5 flex-1">
+            <input id="user-search" type="text" placeholder="ค้นหาชื่อผู้ใช้ / ชื่อ / อีเมล…"
+                   class="flex-1 bg-[#0b0d11] border border-white/10 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:border-rose-500 placeholder-slate-500" />
+            <span id="user-count" class="text-xs font-bold text-slate-400 bg-[#0b0d11] border border-white/10 rounded-xl px-3 py-2.5 shrink-0">0 คน</span>
+          </div>
+          <button id="refresh-btn"
+                  class="bg-white/5 hover:bg-white/10 border border-white/10 active:scale-95 transition text-sm font-semibold rounded-xl px-4 py-2.5 shrink-0">
+            🔄 รีเฟรช
+          </button>
+        </div>
+        <p id="list-loading" class="hidden text-sm text-slate-400 py-8 text-center">กำลังโหลดรายชื่อ…</p>
+        <p id="list-empty" class="hidden text-sm text-slate-400 py-8 text-center">ไม่พบผู้ใช้</p>
+        <div id="user-list" class="space-y-2.5"></div>
+      </section>
+
+      <!-- ====== Tab 3: สร้างบัญชี ====== -->
+      <section id="tab-create" class="tab-panel hidden">
+        <form id="create-form" class="space-y-4 max-w-xl">
+          <div>
+            <label class="block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-1.5" for="new-username">ชื่อผู้ใช้ (ใช้ล็อกอิน) <span class="text-rose-400">*</span></label>
+            <input id="new-username" type="text" required maxlength="20" autocomplete="off" placeholder="เช่น referee1"
+                   class="w-full bg-[#0b0d11] border border-white/10 rounded-xl px-4 py-3 text-base focus:outline-none focus:border-rose-500 placeholder-slate-600" />
+            <p class="text-xs text-slate-500 mt-1">ตัวอักษร ตัวเลข หรือ _ (2-20 ตัว) — กรรมการใช้ชื่อนี้ล็อกอิน</p>
+          </div>
+          <div>
+            <label class="block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-1.5" for="new-email">อีเมล <span class="text-rose-400">*</span></label>
+            <input id="new-email" type="email" required autocomplete="off" placeholder="referee@example.com"
+                   class="w-full bg-[#0b0d11] border border-white/10 rounded-xl px-4 py-3 text-base focus:outline-none focus:border-rose-500 placeholder-slate-600" />
+          </div>
+          <div>
+            <label class="block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-1.5" for="new-name">ชื่อโต๊ะ / ชื่อกรรมการ (ไม่บังคับ)</label>
+            <input id="new-name" type="text" maxlength="50" autocomplete="off" placeholder="เช่น กรรมการโต๊ะ 1"
+                   class="w-full bg-[#0b0d11] border border-white/10 rounded-xl px-4 py-3 text-base focus:outline-none focus:border-rose-500 placeholder-slate-600" />
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label class="block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-1.5" for="new-password">รหัสผ่าน <span class="text-rose-400">*</span></label>
+              <input id="new-password" type="password" required autocomplete="new-password" minlength="6" placeholder="อย่างน้อย 6 ตัวอักษร"
+                     class="w-full bg-[#0b0d11] border border-white/10 rounded-xl px-4 py-3 text-base focus:outline-none focus:border-rose-500 placeholder-slate-600" />
+            </div>
+            <div>
+              <label class="block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-1.5" for="new-password-confirm">ยืนยันรหัสผ่าน <span class="text-rose-400">*</span></label>
+              <input id="new-password-confirm" type="password" required autocomplete="new-password"
+                     class="w-full bg-[#0b0d11] border border-white/10 rounded-xl px-4 py-3 text-base focus:outline-none focus:border-rose-500 placeholder-slate-600" />
+            </div>
+          </div>
+          <p id="form-error" class="hidden text-rose-400 text-sm"></p>
+          <button id="create-btn" type="submit"
+                  class="w-full bg-gradient-to-r from-rose-600 to-rose-500 hover:from-rose-500 hover:to-rose-400 active:scale-[0.98] transition text-white font-black text-base rounded-xl py-3.5 shadow-lg shadow-rose-900/40">
+            สร้างบัญชีผู้ใช้
+          </button>
+        </form>
+
+        <!-- การ์ดแสดงบัญชีที่สร้างสำเร็จ -->
+        <div id="success-card" class="hidden mt-5 max-w-xl bg-emerald-950/40 border border-emerald-500/40 rounded-2xl p-5">
+          <p class="text-emerald-400 font-bold text-sm mb-3">✅ สร้างบัญชีสำเร็จ — ส่งข้อมูลนี้ให้กรรมการ</p>
+          <div class="space-y-2 text-sm">
+            <div class="flex items-center justify-between gap-2 bg-[#0b0d11] border border-white/10 rounded-xl px-3 py-2">
+              <span class="text-slate-400 text-xs shrink-0">ชื่อผู้ใช้</span>
+              <span class="font-mono break-all text-right" id="success-username"></span>
+              <button type="button" data-copy-target="success-username"
+                      class="copy-btn shrink-0 bg-white/10 hover:bg-white/20 rounded-lg px-2.5 py-1 text-xs font-bold">คัดลอก</button>
+            </div>
+            <div class="flex items-center justify-between gap-2 bg-[#0b0d11] border border-white/10 rounded-xl px-3 py-2">
+              <span class="text-slate-400 text-xs shrink-0">อีเมล</span>
+              <span class="font-mono break-all text-right" id="success-email"></span>
+              <button type="button" data-copy-target="success-email"
+                      class="copy-btn shrink-0 bg-white/10 hover:bg-white/20 rounded-lg px-2.5 py-1 text-xs font-bold">คัดลอก</button>
+            </div>
+            <div class="flex items-center justify-between gap-2 bg-[#0b0d11] border border-white/10 rounded-xl px-3 py-2">
+              <span class="text-slate-400 text-xs shrink-0">รหัสผ่าน</span>
+              <span class="font-mono break-all text-right" id="success-password"></span>
+              <button type="button" data-copy-target="success-password"
+                      class="copy-btn shrink-0 bg-white/10 hover:bg-white/20 rounded-lg px-2.5 py-1 text-xs font-bold">คัดลอก</button>
+            </div>
+          </div>
+          <div class="flex gap-2 mt-3">
+            <button id="copy-all-cred-btn" type="button"
+                    class="flex-1 bg-rose-600 hover:bg-rose-500 rounded-xl py-2.5 font-bold text-sm active:scale-95 transition">
+              📋 คัดลอกทั้งหมด
+            </button>
+            <button id="create-another-btn" type="button"
+                    class="flex-1 bg-white/5 hover:bg-white/10 border border-white/10 rounded-xl py-2.5 font-bold text-sm active:scale-95 transition">
+              ➕ สร้างบัญชีเพิ่ม
+            </button>
+          </div>
+        </div>
+      </section>
+    </div>
+  </div>
+
+  <!-- ============================================================
+       Modal: แก้ไขคะแนน & แต้มทุกค่าของแมตช์
+  ============================================================ -->
+  <div id="match-modal" class="hidden fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4">
+    <div class="w-full max-w-2xl carbon-panel rounded-3xl p-5 sm:p-6 max-h-[92vh] overflow-y-auto">
+      <div class="flex items-start justify-between gap-3 mb-4">
+        <div>
+          <h3 class="text-lg font-black">✏️ แก้ไขคะแนน &amp; ตั้งค่าแต้ม</h3>
+          <p class="text-xs text-slate-400 mt-0.5">โต๊ะ: <b id="mm-owner" class="text-white"></b> · รหัส <span id="mm-code" class="font-mono text-rose-400"></span></p>
+        </div>
+        <button id="mm-reset-zero-btn" type="button"
+                class="bg-rose-600/20 hover:bg-rose-600/30 border border-rose-500/40 text-rose-300 text-xs font-bold rounded-xl px-3 py-1.5 shrink-0 active:scale-95 transition">
+          🧹 รีเซ็ตคะแนนเป็น 0
+        </button>
+      </div>
+
+      <!-- คะแนนและเฟรม ผู้เล่น 1 & 2 -->
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-4">
+        <div class="bg-[#0b0d11] border border-white/10 rounded-2xl p-3.5 space-y-2.5">
+          <div class="text-xs font-bold uppercase tracking-wider text-rose-400">ผู้เล่น 1</div>
+          <input id="mm-p1-name" type="text" maxlength="30" placeholder="ชื่อผู้เล่น 1"
+                 class="w-full bg-[#151820] border border-white/15 rounded-xl px-3 py-2 text-sm font-bold focus:outline-none focus:border-rose-500" />
+          <div class="grid grid-cols-2 gap-2">
+            <div>
+              <label class="block text-[11px] text-slate-400 mb-1">คะแนน</label>
+              <div class="flex items-center gap-1">
+                <button type="button" data-step-target="mm-p1-score" data-step="-1" class="step-btn w-8 h-9 bg-white/5 hover:bg-white/10 border border-white/10 rounded-lg font-black">-</button>
+                <input id="mm-p1-score" type="number" min="0" inputmode="numeric" class="w-full bg-[#151820] border border-white/15 rounded-lg py-1.5 text-center font-black text-base tabular-nums focus:outline-none focus:border-rose-500" />
+                <button type="button" data-step-target="mm-p1-score" data-step="1" class="step-btn w-8 h-9 bg-white/5 hover:bg-white/10 border border-white/10 rounded-lg font-black">+</button>
+              </div>
+            </div>
+            <div>
+              <label class="block text-[11px] text-slate-400 mb-1">เฟรม</label>
+              <div class="flex items-center gap-1">
+                <button type="button" data-step-target="mm-p1-frames" data-step="-1" class="step-btn w-8 h-9 bg-white/5 hover:bg-white/10 border border-white/10 rounded-lg font-black">-</button>
+                <input id="mm-p1-frames" type="number" min="0" inputmode="numeric" class="w-full bg-[#151820] border border-white/15 rounded-lg py-1.5 text-center font-black text-base tabular-nums focus:outline-none focus:border-rose-500" />
+                <button type="button" data-step-target="mm-p1-frames" data-step="1" class="step-btn w-8 h-9 bg-white/5 hover:bg-white/10 border border-white/10 rounded-lg font-black">+</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="bg-[#0b0d11] border border-white/10 rounded-2xl p-3.5 space-y-2.5">
+          <div class="text-xs font-bold uppercase tracking-wider text-rose-400">ผู้เล่น 2</div>
+          <input id="mm-p2-name" type="text" maxlength="30" placeholder="ชื่อผู้เล่น 2"
+                 class="w-full bg-[#151820] border border-white/15 rounded-xl px-3 py-2 text-sm font-bold focus:outline-none focus:border-rose-500" />
+          <div class="grid grid-cols-2 gap-2">
+            <div>
+              <label class="block text-[11px] text-slate-400 mb-1">คะแนน</label>
+              <div class="flex items-center gap-1">
+                <button type="button" data-step-target="mm-p2-score" data-step="-1" class="step-btn w-8 h-9 bg-white/5 hover:bg-white/10 border border-white/10 rounded-lg font-black">-</button>
+                <input id="mm-p2-score" type="number" min="0" inputmode="numeric" class="w-full bg-[#151820] border border-white/15 rounded-lg py-1.5 text-center font-black text-base tabular-nums focus:outline-none focus:border-rose-500" />
+                <button type="button" data-step-target="mm-p2-score" data-step="1" class="step-btn w-8 h-9 bg-white/5 hover:bg-white/10 border border-white/10 rounded-lg font-black">+</button>
+              </div>
+            </div>
+            <div>
+              <label class="block text-[11px] text-slate-400 mb-1">เฟรม</label>
+              <div class="flex items-center gap-1">
+                <button type="button" data-step-target="mm-p2-frames" data-step="-1" class="step-btn w-8 h-9 bg-white/5 hover:bg-white/10 border border-white/10 rounded-lg font-black">-</button>
+                <input id="mm-p2-frames" type="number" min="0" inputmode="numeric" class="w-full bg-[#151820] border border-white/15 rounded-lg py-1.5 text-center font-black text-base tabular-nums focus:outline-none focus:border-rose-500" />
+                <button type="button" data-step-target="mm-p2-frames" data-step="1" class="step-btn w-8 h-9 bg-white/5 hover:bg-white/10 border border-white/10 rounded-lg font-black">+</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- เบรก + ฝั่งที่กำลังแทง + โหมด -->
+      <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 mb-4">
+        <div class="bg-[#0b0d11] border border-white/10 rounded-2xl p-3">
+          <label class="block text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-1.5">เบรกปัจจุบัน</label>
+          <div class="flex items-center gap-1">
+            <button type="button" data-step-target="mm-break" data-step="-1" class="step-btn w-8 h-9 bg-white/5 hover:bg-white/10 border border-white/10 rounded-lg font-black">-</button>
+            <input id="mm-break" type="number" min="0" inputmode="numeric" class="w-full bg-[#151820] border border-white/15 rounded-lg py-1.5 text-center font-black text-base tabular-nums focus:outline-none focus:border-rose-500" />
+            <button type="button" data-step-target="mm-break" data-step="1" class="step-btn w-8 h-9 bg-white/5 hover:bg-white/10 border border-white/10 rounded-lg font-black">+</button>
+          </div>
+        </div>
+        <div class="bg-[#0b0d11] border border-white/10 rounded-2xl p-3">
+          <label class="block text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-1.5">กำลังแทง</label>
+          <div class="grid grid-cols-2 gap-1.5">
+            <button id="mm-turn-1" type="button" class="py-2 rounded-lg font-bold text-xs transition">ผู้เล่น 1</button>
+            <button id="mm-turn-2" type="button" class="py-2 rounded-lg font-bold text-xs transition">ผู้เล่น 2</button>
+          </div>
+        </div>
+        <div class="bg-[#0b0d11] border border-white/10 rounded-2xl p-3">
+          <label class="block text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-1.5">โหมดนับแต้ม</label>
+          <div class="grid grid-cols-2 gap-1.5">
+            <button id="mm-mode-comp" type="button" class="py-2 rounded-lg font-bold text-xs transition">🏆 แข่งขัน</button>
+            <button id="mm-mode-elec" type="button" class="py-2 rounded-lg font-bold text-xs transition">⚡ ไฟฟ้า</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- แต้มลูกสีทั้ง 7 ลูก -->
+      <div class="bg-[#0b0d11] border border-white/10 rounded-2xl p-3.5 mb-3">
+        <div class="flex items-center justify-between flex-wrap gap-2 mb-2.5">
+          <span class="text-xs font-bold uppercase tracking-wider text-slate-300">แต้มลูกสีทั้ง 7 ลูก</span>
+          <div class="flex gap-1.5">
+            <button id="mm-preset-comp" type="button" class="text-[11px] font-bold bg-white/5 hover:bg-white/10 border border-white/10 rounded-lg px-2.5 py-1">มาตรฐาน 1–7</button>
+            <button id="mm-preset-elec" type="button" class="text-[11px] font-bold bg-white/5 hover:bg-white/10 border border-white/10 rounded-lg px-2.5 py-1">ไฟฟ้า (+1 ทุกสี)</button>
+          </div>
+        </div>
+        <div class="grid grid-cols-4 sm:grid-cols-7 gap-2">
+          <div class="text-center">
+            <div class="text-[11px] text-slate-400 mb-1"><span class="inline-block w-2.5 h-2.5 rounded-full bg-red-600 mr-1"></span>แดง</div>
+            <input id="mm-ball-1" type="number" min="0" inputmode="numeric" class="w-full bg-[#151820] border border-white/15 rounded-lg py-1.5 text-center font-bold tabular-nums focus:outline-none focus:border-rose-500" />
+          </div>
+          <div class="text-center">
+            <div class="text-[11px] text-slate-400 mb-1"><span class="inline-block w-2.5 h-2.5 rounded-full bg-yellow-400 mr-1"></span>เหลือง</div>
+            <input id="mm-ball-2" type="number" min="0" inputmode="numeric" class="w-full bg-[#151820] border border-white/15 rounded-lg py-1.5 text-center font-bold tabular-nums focus:outline-none focus:border-rose-500" />
+          </div>
+          <div class="text-center">
+            <div class="text-[11px] text-slate-400 mb-1"><span class="inline-block w-2.5 h-2.5 rounded-full bg-green-600 mr-1"></span>เขียว</div>
+            <input id="mm-ball-3" type="number" min="0" inputmode="numeric" class="w-full bg-[#151820] border border-white/15 rounded-lg py-1.5 text-center font-bold tabular-nums focus:outline-none focus:border-rose-500" />
+          </div>
+          <div class="text-center">
+            <div class="text-[11px] text-slate-400 mb-1"><span class="inline-block w-2.5 h-2.5 rounded-full bg-amber-800 mr-1"></span>น้ำตาล</div>
+            <input id="mm-ball-4" type="number" min="0" inputmode="numeric" class="w-full bg-[#151820] border border-white/15 rounded-lg py-1.5 text-center font-bold tabular-nums focus:outline-none focus:border-rose-500" />
+          </div>
+          <div class="text-center">
+            <div class="text-[11px] text-slate-400 mb-1"><span class="inline-block w-2.5 h-2.5 rounded-full bg-blue-600 mr-1"></span>น้ำเงิน</div>
+            <input id="mm-ball-5" type="number" min="0" inputmode="numeric" class="w-full bg-[#151820] border border-white/15 rounded-lg py-1.5 text-center font-bold tabular-nums focus:outline-none focus:border-rose-500" />
+          </div>
+          <div class="text-center">
+            <div class="text-[11px] text-slate-400 mb-1"><span class="inline-block w-2.5 h-2.5 rounded-full bg-pink-500 mr-1"></span>ชมพู</div>
+            <input id="mm-ball-6" type="number" min="0" inputmode="numeric" class="w-full bg-[#151820] border border-white/15 rounded-lg py-1.5 text-center font-bold tabular-nums focus:outline-none focus:border-rose-500" />
+          </div>
+          <div class="text-center">
+            <div class="text-[11px] text-slate-400 mb-1"><span class="inline-block w-2.5 h-2.5 rounded-full bg-slate-900 ring-1 ring-slate-500 mr-1"></span>ดำ</div>
+            <input id="mm-ball-7" type="number" min="0" inputmode="numeric" class="w-full bg-[#151820] border border-white/15 rounded-lg py-1.5 text-center font-bold tabular-nums focus:outline-none focus:border-rose-500" />
+          </div>
+        </div>
+      </div>
+
+      <!-- แต้มฟาวล์ 4 ปุ่ม + ค่าปรับพลาด -->
+      <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 mb-4">
+        <div class="sm:col-span-2 bg-[#0b0d11] border border-white/10 rounded-2xl p-3.5">
+          <div class="text-xs font-bold uppercase tracking-wider text-rose-400 mb-2">แต้มฟาวล์ 4 ปุ่ม (โหมดแข่งขัน)</div>
+          <div class="grid grid-cols-4 gap-2">
+            <input id="mm-foul-0" type="number" min="0" inputmode="numeric" class="w-full bg-[#151820] border border-white/15 rounded-lg py-1.5 text-center font-bold tabular-nums focus:outline-none focus:border-rose-500" />
+            <input id="mm-foul-1" type="number" min="0" inputmode="numeric" class="w-full bg-[#151820] border border-white/15 rounded-lg py-1.5 text-center font-bold tabular-nums focus:outline-none focus:border-rose-500" />
+            <input id="mm-foul-2" type="number" min="0" inputmode="numeric" class="w-full bg-[#151820] border border-white/15 rounded-lg py-1.5 text-center font-bold tabular-nums focus:outline-none focus:border-rose-500" />
+            <input id="mm-foul-3" type="number" min="0" inputmode="numeric" class="w-full bg-[#151820] border border-white/15 rounded-lg py-1.5 text-center font-bold tabular-nums focus:outline-none focus:border-rose-500" />
+          </div>
+        </div>
+        <div class="bg-[#0b0d11] border border-white/10 rounded-2xl p-3.5">
+          <div class="text-xs font-bold uppercase tracking-wider text-amber-400 mb-2">พลาดให้อีกฝั่ง (ไฟฟ้า)</div>
+          <input id="mm-miss" type="number" min="0" inputmode="numeric" class="w-full bg-[#151820] border border-white/15 rounded-lg py-1.5 text-center font-bold tabular-nums focus:outline-none focus:border-amber-400" />
+        </div>
+      </div>
+
+      <p id="mm-error" class="hidden text-rose-400 text-xs font-semibold mb-3"></p>
+      <div class="flex gap-2">
+        <button id="mm-cancel-btn" type="button" class="flex-1 bg-white/5 hover:bg-white/10 border border-white/10 rounded-xl py-3 font-bold active:scale-95 transition">ยกเลิก</button>
+        <button id="mm-save-btn" type="button" class="flex-[2] bg-gradient-to-r from-rose-600 to-rose-500 hover:from-rose-500 hover:to-rose-400 text-white rounded-xl py-3 font-black active:scale-95 transition">บันทึกการแก้ไข (อัปเดตสดทันที)</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============================================================
+       Modal: ตั้งค่าแต้มมาตรฐานพร้อมกันทุกโต๊ะ (Bulk Apply)
+  ============================================================ -->
+  <div id="bulk-points-modal" class="hidden fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="w-full max-w-lg carbon-panel rounded-3xl p-6 max-h-[92vh] overflow-y-auto">
+      <h3 class="text-lg font-black mb-1">⚙️ ตั้งค่าแต้มพร้อมกันทุกโต๊ะ</h3>
+      <p class="text-xs text-slate-400 mb-4">บันทึกค่านี้แล้วระบบจะอัปเดตโหมด แต้มลูกสี แต้มฟาวล์ และค่าปรับพลาดให้ทุกโต๊ะทันที (คะแนนและเฟรมปัจจุบันไม่หาย)</p>
+
+      <div class="flex items-center justify-between gap-2 mb-3">
+        <div class="grid grid-cols-2 gap-1.5 flex-1">
+          <button id="bp-mode-comp" type="button" class="py-2 rounded-xl font-bold text-xs transition">🏆 โหมดแข่งขัน</button>
+          <button id="bp-mode-elec" type="button" class="py-2 rounded-xl font-bold text-xs transition">⚡ โหมดไฟฟ้า</button>
+        </div>
+        <button id="bp-preset-comp" type="button" class="text-[11px] font-bold bg-white/5 hover:bg-white/10 border border-white/10 rounded-lg px-2.5 py-2">1–7</button>
+        <button id="bp-preset-elec" type="button" class="text-[11px] font-bold bg-white/5 hover:bg-white/10 border border-white/10 rounded-lg px-2.5 py-2">+1 ทุกสี</button>
+      </div>
+
+      <div class="grid grid-cols-4 gap-2 mb-3">
+        <div class="bg-[#0b0d11] border border-white/10 rounded-xl p-2 text-center">
+          <div class="text-[11px] text-slate-400 mb-1">แดง</div>
+          <input id="bp-ball-1" type="number" min="0" inputmode="numeric" class="w-full bg-[#151820] border border-white/15 rounded-lg py-1 text-center font-bold tabular-nums" />
+        </div>
+        <div class="bg-[#0b0d11] border border-white/10 rounded-xl p-2 text-center">
+          <div class="text-[11px] text-slate-400 mb-1">เหลือง</div>
+          <input id="bp-ball-2" type="number" min="0" inputmode="numeric" class="w-full bg-[#151820] border border-white/15 rounded-lg py-1 text-center font-bold tabular-nums" />
+        </div>
+        <div class="bg-[#0b0d11] border border-white/10 rounded-xl p-2 text-center">
+          <div class="text-[11px] text-slate-400 mb-1">เขียว</div>
+          <input id="bp-ball-3" type="number" min="0" inputmode="numeric" class="w-full bg-[#151820] border border-white/15 rounded-lg py-1 text-center font-bold tabular-nums" />
+        </div>
+        <div class="bg-[#0b0d11] border border-white/10 rounded-xl p-2 text-center">
+          <div class="text-[11px] text-slate-400 mb-1">น้ำตาล</div>
+          <input id="bp-ball-4" type="number" min="0" inputmode="numeric" class="w-full bg-[#151820] border border-white/15 rounded-lg py-1 text-center font-bold tabular-nums" />
+        </div>
+        <div class="bg-[#0b0d11] border border-white/10 rounded-xl p-2 text-center">
+          <div class="text-[11px] text-slate-400 mb-1">น้ำเงิน</div>
+          <input id="bp-ball-5" type="number" min="0" inputmode="numeric" class="w-full bg-[#151820] border border-white/15 rounded-lg py-1 text-center font-bold tabular-nums" />
+        </div>
+        <div class="bg-[#0b0d11] border border-white/10 rounded-xl p-2 text-center">
+          <div class="text-[11px] text-slate-400 mb-1">ชมพู</div>
+          <input id="bp-ball-6" type="number" min="0" inputmode="numeric" class="w-full bg-[#151820] border border-white/15 rounded-lg py-1 text-center font-bold tabular-nums" />
+        </div>
+        <div class="bg-[#0b0d11] border border-white/10 rounded-xl p-2 text-center">
+          <div class="text-[11px] text-slate-400 mb-1">ดำ</div>
+          <input id="bp-ball-7" type="number" min="0" inputmode="numeric" class="w-full bg-[#151820] border border-white/15 rounded-lg py-1 text-center font-bold tabular-nums" />
+        </div>
+        <div class="bg-[#0b0d11] border border-amber-500/25 rounded-xl p-2 text-center">
+          <div class="text-[11px] text-amber-400 mb-1">พลาด</div>
+          <input id="bp-miss" type="number" min="0" inputmode="numeric" class="w-full bg-[#151820] border border-white/15 rounded-lg py-1 text-center font-bold tabular-nums" />
+        </div>
+      </div>
+
+      <div class="text-xs font-bold text-rose-400 mb-1.5">แต้มฟาวล์ 4 ปุ่ม</div>
+      <div class="grid grid-cols-4 gap-2 mb-4">
+        <input id="bp-foul-0" type="number" min="0" inputmode="numeric" class="w-full bg-[#0b0d11] border border-white/15 rounded-xl py-2 text-center font-bold tabular-nums" />
+        <input id="bp-foul-1" type="number" min="0" inputmode="numeric" class="w-full bg-[#0b0d11] border border-white/15 rounded-xl py-2 text-center font-bold tabular-nums" />
+        <input id="bp-foul-2" type="number" min="0" inputmode="numeric" class="w-full bg-[#0b0d11] border border-white/15 rounded-xl py-2 text-center font-bold tabular-nums" />
+        <input id="bp-foul-3" type="number" min="0" inputmode="numeric" class="w-full bg-[#0b0d11] border border-white/15 rounded-xl py-2 text-center font-bold tabular-nums" />
+      </div>
+
+      <p id="bp-error" class="hidden text-rose-400 text-xs font-semibold mb-3"></p>
+      <div class="flex gap-2">
+        <button id="bp-cancel-btn" type="button" class="flex-1 bg-white/5 hover:bg-white/10 border border-white/10 rounded-xl py-3 font-bold active:scale-95 transition">ยกเลิก</button>
+        <button id="bp-save-btn" type="button" class="flex-[2] bg-rose-600 hover:bg-rose-500 text-white rounded-xl py-3 font-black active:scale-95 transition">นำไปใช้กับทุกโต๊ะ</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============================================================
+       Modal: รีเซ็ตรหัสผ่าน
+  ============================================================ -->
+  <div id="reset-modal" class="hidden fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="w-full max-w-md carbon-panel rounded-2xl p-6">
+      <h3 class="text-lg font-black mb-1">รีเซ็ตรหัสผ่าน</h3>
+      <p class="text-sm text-slate-400 mb-4">บัญชี: <b id="reset-email" class="text-white font-mono"></b></p>
+      <label class="block text-xs text-slate-400 mb-1" for="reset-password">รหัสผ่านใหม่ <span class="text-rose-400">*</span></label>
+      <input id="reset-password" type="password" required minlength="6" placeholder="อย่างน้อย 6 ตัวอักษร"
+             class="w-full bg-[#0b0d11] border border-white/15 rounded-xl px-4 py-3 text-base focus:outline-none focus:border-amber-400 placeholder-slate-600" />
+      <p id="reset-error" class="hidden text-rose-400 text-sm mt-2"></p>
+      <div class="flex gap-2 mt-5">
+        <button id="reset-cancel-btn" class="flex-1 bg-white/5 hover:bg-white/10 border border-white/10 rounded-xl py-3 font-bold active:scale-95 transition">ยกเลิก</button>
+        <button id="reset-confirm-btn" class="flex-1 bg-amber-500 hover:bg-amber-400 text-slate-950 rounded-xl py-3 font-bold active:scale-95 transition">บันทึกรหัสผ่านใหม่</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============================================================
+       Modal: เปลี่ยนชื่อผู้ใช้
+  ============================================================ -->
+  <div id="username-modal" class="hidden fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="w-full max-w-md carbon-panel rounded-2xl p-6">
+      <h3 class="text-lg font-black mb-1">ตั้ง/เปลี่ยนชื่อผู้ใช้</h3>
+      <p class="text-sm text-slate-400 mb-4">บัญชี: <b id="username-email" class="text-white font-mono"></b></p>
+      <label class="block text-xs text-slate-400 mb-1" for="username-input">ชื่อผู้ใช้ <span class="text-rose-400">*</span></label>
+      <input id="username-input" type="text" required maxlength="20" autocomplete="off" placeholder="เช่น referee1"
+             class="w-full bg-[#0b0d11] border border-white/15 rounded-xl px-4 py-3 text-base focus:outline-none focus:border-rose-500 placeholder-slate-600" />
+      <p class="text-xs text-slate-500 mt-1">ตัวอักษร ตัวเลข หรือ _ (2-20 ตัว) — ใช้สำหรับล็อกอิน</p>
+      <p id="username-error" class="hidden text-rose-400 text-sm mt-2"></p>
+      <div class="flex gap-2 mt-5">
+        <button id="username-cancel-btn" class="flex-1 bg-white/5 hover:bg-white/10 border border-white/10 rounded-xl py-3 font-bold active:scale-95 transition">ยกเลิก</button>
+        <button id="username-save-btn" class="flex-1 bg-rose-600 hover:bg-rose-500 text-white rounded-xl py-3 font-bold active:scale-95 transition">บันทึก</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============================================================
+       Modal: ยืนยันลบบัญชี
+  ============================================================ -->
+  <div id="delete-modal" class="hidden fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="w-full max-w-md carbon-panel rounded-2xl p-6 text-center">
+      <h3 class="text-lg font-black mb-1">ลบบัญชีผู้ใช้?</h3>
+      <p class="text-sm text-slate-400 mt-2 mb-4 leading-relaxed">
+        บัญชี <b id="delete-email" class="text-white font-mono"></b> จะถูกลบถาวร
+        และกรรมการคนนี้จะไม่สามารถล็อกอินได้อีก<br/>
+        <span class="text-xs text-rose-400">การกระทำนี้ไม่สามารถย้อนกลับได้</span>
+      </p>
+      <div class="flex gap-2">
+        <button id="delete-cancel-btn" class="flex-1 bg-white/5 hover:bg-white/10 border border-white/10 rounded-xl py-3 font-bold active:scale-95 transition">ยกเลิก</button>
+        <button id="delete-confirm-btn" class="flex-1 bg-rose-600 hover:bg-rose-500 text-white rounded-xl py-3 font-bold active:scale-95 transition">ลบบัญชี</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast แจ้งเตือน -->
+  <div id="toast" class="hidden fixed bottom-6 left-1/2 -translate-x-1/2 z-[60] bg-[#151820] border border-rose-500/60 text-sm font-semibold px-5 py-2.5 rounded-full shadow-2xl whitespace-nowrap"></div>
+
+  <!-- ============================================================
+       CONFIG: ⚠️ ใส่ค่า Supabase ของคุณตรงนี้ ⚠️
+       (Project Settings > API ใน Supabase Dashboard)
+  ============================================================ -->
+  <script>
+    const SUPABASE_URL = 'https://bnqatrpnzoqpibltjxgs.supabase.co';
+    const SUPABASE_ANON_KEY = 'sb_publishable_I_ArHQRxPp7VXxaaN4t8cg_nlF9TIPr';
+  </script>
+
+  <script>
+    'use strict';
+
+    // ======================== เริ่มต้น ========================
+    if (SUPABASE_URL.startsWith('PASTE_YOUR') || SUPABASE_ANON_KEY.startsWith('PASTE_YOUR')) {
+      document.body.innerHTML =
+        '<div style="font-family:system-ui;padding:2rem;text-align:center;color:#f87171">' +
+        '<h1 style="font-size:1.25rem;font-weight:800">⚠️ ยังไม่ได้ตั้งค่า Supabase</h1>' +
+        '<p style="margin-top:0.5rem">กรุณาเปิดไฟล์ adminpanel/index.html แล้วใส่ SUPABASE_URL และ SUPABASE_ANON_KEY<br/>' +
+        '(ดูคำแนะนำใน README.md)</p></div>';
+      throw new Error('Supabase not configured');
+    }
+
+    const supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+    const $ = (id) => document.getElementById(id);
+    let selectedUser = null;
+    let selectedMatch = null;
+    let cachedMatches = [];
+    let cachedUsers = [];
+    let currentMyId = null;
+    let mmTurn = 1;
+    let mmMode = 'competition';
+    let bpMode = 'competition';
+
+    const DEFAULT_BALL_COMP = { 1: 1, 2: 2, 3: 3, 4: 4, 5: 5, 6: 6, 7: 7 };
+    const DEFAULT_BALL_ELEC = { 1: 1, 2: 1, 3: 1, 4: 1, 5: 1, 6: 1, 7: 1 };
+    const DEFAULT_FOUL = [4, 5, 6, 7];
+
+    function normalizeSettings(raw) {
+      const s = raw || {};
+      const mode = s.mode === 'electric' ? 'electric' : 'competition';
+      const defBalls = mode === 'electric' ? DEFAULT_BALL_ELEC : DEFAULT_BALL_COMP;
+      const bp = {};
+      for (let i = 1; i <= 7; i++) {
+        const v = Number(s.ball_points?.[i] ?? s.ball_points?.[String(i)] ?? defBalls[i]);
+        bp[i] = Number.isFinite(v) && v >= 0 ? Math.trunc(v) : defBalls[i];
+      }
+      const fp = Array.isArray(s.foul_points) && s.foul_points.length === 4
+        ? s.foul_points.map((v, i) => (Number.isFinite(Number(v)) && Number(v) >= 0 ? Math.trunc(Number(v)) : DEFAULT_FOUL[i]))
+        : [...DEFAULT_FOUL];
+      const mp = Number(s.miss_penalty ?? 2);
+      return {
+        mode,
+        ball_points: bp,
+        miss_penalty: Number.isFinite(mp) && mp >= 0 ? Math.trunc(mp) : 2,
+        foul_points: fp,
+      };
+    }
+
+    // ======================== มุมมอง (View) ========================
+    function showView(name) {
+      ['login-view', 'forbidden-view', 'admin-view'].forEach((id) => {
+        $(id).classList.toggle('hidden', id !== name);
+      });
+      if (name === 'login-view') {
+        const btn = $('login-btn');
+        btn.disabled = false;
+        btn.textContent = 'เข้าสู่ระบบ';
+        $('login-error').classList.add('hidden');
+      }
+    }
+
+    function switchTab(name) {
+      const tabs = ['matches', 'list', 'create'];
+      tabs.forEach((t) => {
+        $('tab-' + t).classList.toggle('hidden', t !== name);
+        $('tab-' + t + '-btn').className = tabBtnClass(t === name);
+      });
+      if (name === 'matches') loadMatches();
+      if (name === 'list') loadUsers();
+    }
+
+    function tabBtnClass(active) {
+      return 'tab-btn flex-1 sm:flex-none sm:px-5 py-2.5 rounded-xl font-bold text-xs sm:text-sm active:scale-95 transition ' +
+        (active
+          ? 'bg-gradient-to-r from-rose-600 to-rose-500 text-white shadow-md shadow-rose-950/50'
+          : 'text-slate-400 hover:text-white hover:bg-white/5');
+    }
+
+    // ======================== Authentication ========================
+    async function initAuth() {
+      const { data: { session } } = await supabaseClient.auth.getSession();
+      if (session) await checkRole();
+      else showView('login-view');
+
+      supabaseClient.auth.onAuthStateChange(async (event, session) => {
+        if (event === 'SIGNED_IN' && session) await checkRole();
+        if (event === 'SIGNED_OUT') showView('login-view');
+      });
+    }
+
+    async function checkRole() {
+      const { data: { session } } = await supabaseClient.auth.getSession();
+      if (!session) { showView('login-view'); return; }
+      currentMyId = session.user.id;
+
+      const { data, error } = await supabaseClient
+        .from('profiles')
+        .select('role')
+        .eq('id', session.user.id)
+        .maybeSingle();
+
+      if (error || !data) {
+        $('forbidden-hint').textContent =
+          'ไม่พบข้อมูลบทบาทของคุณ — หากคุณคือแอดมิน กรุณารันคำสั่งตั้งค่าแอดมินใน supabase-setup.sql (ดู README)';
+        showView('forbidden-view');
+        return;
+      }
+
+      if (data.role === 'admin') {
+        showView('admin-view');
+        switchTab('matches');
+      } else {
+        $('forbidden-hint').textContent = 'ต้องการสิทธิ์แอดมิน: ให้ผู้ดูแลระบบตั้งบทบาทให้คุณใน Supabase';
+        showView('forbidden-view');
+      }
+    }
+
+    async function handleLogin(e) {
+      e.preventDefault();
+      const btn = $('login-btn');
+      const errEl = $('login-error');
+      errEl.classList.add('hidden');
+      btn.disabled = true;
+      btn.textContent = 'กำลังเข้าสู่ระบบ…';
+
+      const username = $('login-username').value.trim().toLowerCase();
+      const password = $('login-password').value;
+
+      const loginFail = (msg) => {
+        errEl.textContent = msg;
+        errEl.classList.remove('hidden');
+        btn.disabled = false;
+        btn.textContent = 'เข้าสู่ระบบ';
+      };
+
+      if (!username) return loginFail('กรุณากรอกชื่อผู้ใช้');
+
+      const { data, error } = await supabaseClient.functions.invoke('public-api', {
+        body: { action: 'login', username, password },
+      });
+      if (error || !data?.session) return loginFail('ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง');
+
+      const { error: sessionError } = await supabaseClient.auth.setSession(data.session);
+      if (sessionError) return loginFail('เข้าสู่ระบบไม่สำเร็จ: ' + sessionError.message);
+    }
+
+    async function handleLogout() {
+      await supabaseClient.auth.signOut();
+    }
+
+    // ======================== จัดการแมตช์ & แต้มทุกโต๊ะ ========================
+    async function loadMatches() {
+      $('matches-loading').classList.remove('hidden');
+      $('matches-empty').classList.add('hidden');
+      $('match-list').innerHTML = '';
+
+      const { data, error } = await supabaseClient.functions.invoke('create-user', {
+        body: { action: 'list_matches' },
+      });
+
+      $('matches-loading').classList.add('hidden');
+
+      if (error) {
+        showToast(await functionErrorMsg(error, 'โหลดรายการแมตช์ไม่สำเร็จ (กรุณา Deploy Edge Function create-user)'), false);
+        return;
+      }
+
+      cachedMatches = data?.matches || [];
+      renderMatches();
+    }
+
+    function renderMatches() {
+      const q = ($('match-search').value || '').trim().toLowerCase();
+      let compCount = 0;
+      let elecCount = 0;
+      cachedMatches.forEach((m) => {
+        const s = normalizeSettings(m.settings);
+        if (s.mode === 'electric') elecCount++;
+        else compCount++;
+      });
+      $('kpi-total-matches').textContent = cachedMatches.length;
+      $('kpi-comp-matches').textContent = compCount;
+      $('kpi-elec-matches').textContent = elecCount;
+
+      const filtered = cachedMatches.filter((m) => {
+        if (!q) return true;
+        const hay = [
+          m.owner_username, m.owner_name, m.owner_email,
+          m.match_code, m.player1_name, m.player2_name,
+        ].filter(Boolean).join(' ').toLowerCase();
+        return hay.includes(q);
+      });
+
+      const container = $('match-list');
+      container.innerHTML = '';
+      $('matches-empty').classList.toggle('hidden', filtered.length > 0);
+      filtered.forEach((m) => container.appendChild(buildMatchCard(m)));
+    }
+
+    function buildMatchCard(m) {
+      const s = normalizeSettings(m.settings);
+      const isElec = s.mode === 'electric';
+      const card = document.createElement('div');
+      card.className = 'bg-[#0b0d11] border border-white/10 hover:border-rose-500/40 rounded-2xl p-4 transition';
+
+      const ownerTitle = m.owner_name ? (m.owner_name + ' (@' + (m.owner_username || '—') + ')') : ('@' + (m.owner_username || m.owner_email || 'ไม่ทราบผู้ใช้'));
+      const ballSummary = [1, 2, 3, 4, 5, 6, 7].map((i) => s.ball_points[i]).join('/');
+      const foulSummary = s.foul_points.join('/');
+
+      // แถวบน: ข้อมูลโต๊ะ + โหมด + ปุ่มแก้ไข
+      const top = document.createElement('div');
+      top.className = 'flex items-center justify-between gap-2 flex-wrap mb-3';
+
+      const left = document.createElement('div');
+      left.className = 'flex items-center gap-2 flex-wrap min-w-0';
+
+      const ownerEl = document.createElement('span');
+      ownerEl.className = 'font-bold text-sm text-white truncate';
+      ownerEl.textContent = ownerTitle;
+
+      const codeEl = document.createElement('span');
+      codeEl.className = 'font-mono text-[11px] text-rose-400 bg-rose-500/10 border border-rose-500/25 rounded-md px-2 py-0.5';
+      codeEl.textContent = m.match_code || '—';
+
+      const modeEl = document.createElement('span');
+      modeEl.className = 'text-[11px] font-bold rounded-full px-2.5 py-0.5 ' +
+        (isElec ? 'bg-amber-500/15 text-amber-300 border border-amber-500/30' : 'bg-white/5 text-slate-300 border border-white/10');
+      modeEl.textContent = isElec ? '⚡ ไฟฟ้า' : '🏆 แข่งขัน';
+
+      left.appendChild(ownerEl);
+      left.appendChild(codeEl);
+      left.appendChild(modeEl);
+
+      const editBtn = document.createElement('button');
+      editBtn.type = 'button';
+      editBtn.className = 'bg-gradient-to-r from-rose-600 to-rose-500 hover:from-rose-500 hover:to-rose-400 text-white text-xs font-black rounded-xl px-3.5 py-2 active:scale-95 transition shrink-0';
+      editBtn.textContent = '✏️ แก้ไขคะแนน & แต้ม';
+      editBtn.addEventListener('click', () => openMatchModal(m));
+
+      top.appendChild(left);
+      top.appendChild(editBtn);
+
+      // แถวกลาง: Scoreboard ย่อ
+      const board = document.createElement('div');
+      board.className = 'grid grid-cols-[1fr_auto_1fr] items-center gap-2 sm:gap-4 bg-[#151820] border border-white/5 rounded-xl px-3 sm:px-4 py-2.5';
+
+      const p1 = document.createElement('div');
+      p1.className = 'flex items-center justify-between gap-2 min-w-0';
+      p1.innerHTML =
+        '<span class="truncate text-xs sm:text-sm font-bold ' + (m.current_turn === 1 ? 'text-rose-400' : 'text-slate-200') + '">' +
+          (m.current_turn === 1 ? '● ' : '') + escapeHtml(m.player1_name || 'ผู้เล่น 1') +
+        '</span>' +
+        '<span class="tabular-nums text-xl sm:text-2xl font-black text-white shrink-0">' + (m.player1_score ?? 0) + '</span>';
+
+      const mid = document.createElement('div');
+      mid.className = 'flex flex-col items-center shrink-0 px-2 border-x border-white/10';
+      mid.innerHTML =
+        '<span class="tabular-nums text-xs font-black text-slate-300">(' + (m.player1_frames ?? 0) + ' - ' + (m.player2_frames ?? 0) + ')</span>' +
+        '<span class="tabular-nums text-[10px] font-bold text-rose-400 mt-0.5">BREAK ' + (m.current_break ?? 0) + '</span>';
+
+      const p2 = document.createElement('div');
+      p2.className = 'flex items-center justify-between gap-2 min-w-0';
+      p2.innerHTML =
+        '<span class="tabular-nums text-xl sm:text-2xl font-black text-white shrink-0">' + (m.player2_score ?? 0) + '</span>' +
+        '<span class="truncate text-xs sm:text-sm font-bold text-right ' + (m.current_turn === 2 ? 'text-rose-400' : 'text-slate-200') + '">' +
+          escapeHtml(m.player2_name || 'ผู้เล่น 2') + (m.current_turn === 2 ? ' ●' : '') +
+        '</span>';
+
+      board.appendChild(p1);
+      board.appendChild(mid);
+      board.appendChild(p2);
+
+      // แถวล่าง: สรุปแต้มที่ตั้งไว้ + เวลาอัปเดต
+      const footer = document.createElement('div');
+      footer.className = 'flex items-center justify-between flex-wrap gap-2 mt-2.5 text-[11px] text-slate-500';
+      footer.innerHTML =
+        '<div class="flex flex-wrap gap-x-3 gap-y-1">' +
+          '<span>แต้มลูกสี: <b class="text-slate-300 tabular-nums">' + ballSummary + '</b></span>' +
+          '<span>ฟาวล์: <b class="text-slate-300 tabular-nums">' + foulSummary + '</b></span>' +
+          '<span>พลาดไฟฟ้า (ให้อีกฝั่ง): <b class="text-slate-300 tabular-nums">+' + s.miss_penalty + '</b></span>' +
+        '</div>' +
+        '<span>อัปเดต: ' + formatDate(m.updated_at) + '</span>';
+
+      card.appendChild(top);
+      card.appendChild(board);
+      card.appendChild(footer);
+      return card;
+    }
+
+    function setToggleBtn(el, active, activeCls) {
+      el.className = 'py-2 rounded-lg font-bold text-xs transition ' +
+        (active ? (activeCls || 'bg-rose-600 text-white') : 'bg-[#151820] border border-white/10 text-slate-400 hover:text-white');
+    }
+
+    function updateMatchModalToggles() {
+      setToggleBtn($('mm-turn-1'), mmTurn === 1);
+      setToggleBtn($('mm-turn-2'), mmTurn === 2);
+      setToggleBtn($('mm-mode-comp'), mmMode === 'competition');
+      setToggleBtn($('mm-mode-elec'), mmMode === 'electric', 'bg-amber-500 text-slate-950');
+    }
+
+    function openMatchModal(m) {
+      selectedMatch = m;
+      const s = normalizeSettings(m.settings);
+      $('mm-owner').textContent = m.owner_name || m.owner_username || m.owner_email || '—';
+      $('mm-code').textContent = m.match_code || '—';
+      $('mm-p1-name').value = m.player1_name || 'ผู้เล่น 1';
+      $('mm-p2-name').value = m.player2_name || 'ผู้เล่น 2';
+      $('mm-p1-score').value = m.player1_score ?? 0;
+      $('mm-p2-score').value = m.player2_score ?? 0;
+      $('mm-p1-frames').value = m.player1_frames ?? 0;
+      $('mm-p2-frames').value = m.player2_frames ?? 0;
+      $('mm-break').value = m.current_break ?? 0;
+      mmTurn = m.current_turn === 2 ? 2 : 1;
+      mmMode = s.mode;
+      updateMatchModalToggles();
+      for (let i = 1; i <= 7; i++) $('mm-ball-' + i).value = s.ball_points[i];
+      for (let i = 0; i < 4; i++) $('mm-foul-' + i).value = s.foul_points[i];
+      $('mm-miss').value = s.miss_penalty;
+      $('mm-error').classList.add('hidden');
+      openModal('match-modal');
+    }
+
+    async function handleSaveMatch() {
+      if (!selectedMatch) return;
+      const errEl = $('mm-error');
+      errEl.classList.add('hidden');
+
+      const p1Name = $('mm-p1-name').value.trim();
+      const p2Name = $('mm-p2-name').value.trim();
+      if (!p1Name || !p2Name) {
+        errEl.textContent = 'กรุณากรอกชื่อผู้เล่นทั้ง 2 ฝั่ง';
+        errEl.classList.remove('hidden');
+        return;
+      }
+
+      const p1Score = parseInt($('mm-p1-score').value, 10);
+      const p2Score = parseInt($('mm-p2-score').value, 10);
+      const p1Frames = parseInt($('mm-p1-frames').value, 10);
+      const p2Frames = parseInt($('mm-p2-frames').value, 10);
+      const curBreak = parseInt($('mm-break').value, 10);
+      const missPenalty = parseInt($('mm-miss').value, 10);
+      const ballPoints = {};
+      for (let i = 1; i <= 7; i++) {
+        ballPoints[i] = parseInt($('mm-ball-' + i).value, 10);
+      }
+      const foulPoints = [0, 1, 2, 3].map((i) => parseInt($('mm-foul-' + i).value, 10));
+
+      const allNums = [p1Score, p2Score, p1Frames, p2Frames, curBreak, missPenalty, ...Object.values(ballPoints), ...foulPoints];
+      if (allNums.some((v) => isNaN(v) || v < 0)) {
+        errEl.textContent = 'ตัวเลขคะแนนและแต้มทั้งหมดต้องเป็น 0 ขึ้นไป';
+        errEl.classList.remove('hidden');
+        return;
+      }
+
+      const btn = $('mm-save-btn');
+      btn.disabled = true;
+      btn.textContent = 'กำลังบันทึก…';
+
+      const { error } = await supabaseClient.functions.invoke('create-user', {
+        body: {
+          action: 'update_match',
+          match_id: selectedMatch.id,
+          patch: {
+            player1_name: p1Name,
+            player2_name: p2Name,
+            player1_score: p1Score,
+            player2_score: p2Score,
+            player1_frames: p1Frames,
+            player2_frames: p2Frames,
+            current_turn: mmTurn,
+            current_break: curBreak,
+            settings: {
+              mode: mmMode,
+              ball_points: ballPoints,
+              miss_penalty: missPenalty,
+              foul_points: foulPoints,
+            },
+          },
+        },
+      });
+
+      btn.disabled = false;
+      btn.textContent = 'บันทึกการแก้ไข (อัปเดตสดทันที)';
+
+      if (error) {
+        errEl.textContent = await functionErrorMsg(error, 'บันทึกไม่สำเร็จ');
+        errEl.classList.remove('hidden');
+        return;
+      }
+
+      closeModal('match-modal');
+      showToast('อัปเดตคะแนนและแต้มเรียบร้อย ✅');
+      loadMatches();
+    }
+
+    // ======================== ตั้งค่าแต้มพร้อมกันทุกโต๊ะ ========================
+    function updateBulkModeToggles() {
+      setToggleBtn($('bp-mode-comp'), bpMode === 'competition');
+      setToggleBtn($('bp-mode-elec'), bpMode === 'electric', 'bg-amber-500 text-slate-950');
+    }
+
+    function openBulkPointsModal() {
+      bpMode = 'competition';
+      updateBulkModeToggles();
+      for (let i = 1; i <= 7; i++) $('bp-ball-' + i).value = DEFAULT_BALL_COMP[i];
+      for (let i = 0; i < 4; i++) $('bp-foul-' + i).value = DEFAULT_FOUL[i];
+      $('bp-miss').value = 2;
+      $('bp-error').classList.add('hidden');
+      openModal('bulk-points-modal');
+    }
+
+    async function handleSaveBulkPoints() {
+      const errEl = $('bp-error');
+      errEl.classList.add('hidden');
+      const ballPoints = {};
+      for (let i = 1; i <= 7; i++) ballPoints[i] = parseInt($('bp-ball-' + i).value, 10);
+      const foulPoints = [0, 1, 2, 3].map((i) => parseInt($('bp-foul-' + i).value, 10));
+      const missPenalty = parseInt($('bp-miss').value, 10);
+
+      if ([missPenalty, ...Object.values(ballPoints), ...foulPoints].some((v) => isNaN(v) || v < 0)) {
+        errEl.textContent = 'กรุณากรอกแต้มเป็นตัวเลขตั้งแต่ 0 ขึ้นไป';
+        errEl.classList.remove('hidden');
+        return;
+      }
+
+      const btn = $('bp-save-btn');
+      btn.disabled = true;
+      btn.textContent = 'กำลังอัปเดตทุกโต๊ะ…';
+
+      const { data, error } = await supabaseClient.functions.invoke('create-user', {
+        body: {
+          action: 'apply_points_all',
+          settings: {
+            mode: bpMode,
+            ball_points: ballPoints,
+            miss_penalty: missPenalty,
+            foul_points: foulPoints,
+          },
+        },
+      });
+
+      btn.disabled = false;
+      btn.textContent = 'นำไปใช้กับทุกโต๊ะ';
+
+      if (error) {
+        errEl.textContent = await functionErrorMsg(error, 'อัปเดตทุกโต๊ะไม่สำเร็จ');
+        errEl.classList.remove('hidden');
+        return;
+      }
+
+      closeModal('bulk-points-modal');
+      showToast('อัปเดตตั้งค่าแต้มให้ทุกโต๊ะแล้ว (' + (data?.updated_count ?? 0) + ' โต๊ะ) ✅');
+      loadMatches();
+    }
+
+    // ======================== สร้างบัญชีผู้ใช้ ========================
+    async function handleCreateUser(e) {
+      e.preventDefault();
+      const errEl = $('form-error');
+      errEl.classList.add('hidden');
+
+      const email = $('new-email').value.trim();
+      const username = $('new-username').value.trim().toLowerCase();
+      const fullName = $('new-name').value.trim();
+      const password = $('new-password').value;
+      const confirm = $('new-password-confirm').value;
+
+      if (!/^[a-z0-9_]{2,20}$/.test(username)) {
+        showFormError('ชื่อผู้ใช้ต้องเป็นตัวอักษร/ตัวเลข/_(2-20 ตัว)');
+        return;
+      }
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+        showFormError('อีเมลไม่ถูกต้อง');
+        return;
+      }
+      if (password.length < 6) {
+        showFormError('รหัสผ่านต้องยาวอย่างน้อย 6 ตัวอักษร');
+        return;
+      }
+      if (password !== confirm) {
+        showFormError('รหัสผ่านทั้งสองช่องไม่ตรงกัน');
+        return;
+      }
+
+      const btn = $('create-btn');
+      btn.disabled = true;
+      btn.textContent = 'กำลังสร้างบัญชี…';
+
+      const { error } = await supabaseClient.functions.invoke('create-user', {
+        body: { action: 'create', email, username, password, full_name: fullName },
+      });
+
+      btn.disabled = false;
+      btn.textContent = 'สร้างบัญชีผู้ใช้';
+
+      if (error) {
+        showFormError(await functionErrorMsg(error, 'เกิดข้อผิดพลาดในการสร้างบัญชี'));
+        return;
+      }
+
+      $('success-username').textContent = username;
+      $('success-email').textContent = email;
+      $('success-password').textContent = password;
+      $('success-card').classList.remove('hidden');
+      $('create-form').classList.add('hidden');
+      showToast('สร้างบัญชีสำเร็จ ✅');
+    }
+
+    function showFormError(msg) {
+      const errEl = $('form-error');
+      errEl.textContent = msg;
+      errEl.classList.remove('hidden');
+    }
+
+    function resetCreateForm() {
+      $('create-form').reset();
+      $('form-error').classList.add('hidden');
+      $('success-card').classList.add('hidden');
+      $('create-form').classList.remove('hidden');
+    }
+
+    // ======================== รายชื่อผู้ใช้ ========================
+    async function loadUsers() {
+      $('list-loading').classList.remove('hidden');
+      $('list-empty').classList.add('hidden');
+      $('user-list').innerHTML = '';
+
+      const { data, error } = await supabaseClient.functions.invoke('create-user', {
+        body: { action: 'list' },
+      });
+
+      $('list-loading').classList.add('hidden');
+
+      if (error) {
+        showToast(await functionErrorMsg(error, 'โหลดรายชื่อไม่สำเร็จ'), false);
+        return;
+      }
+
+      cachedUsers = data.users || [];
+      renderUsers();
+    }
+
+    function renderUsers() {
+      const q = ($('user-search').value || '').trim().toLowerCase();
+      const filtered = cachedUsers.filter((u) => {
+        if (!q) return true;
+        return [u.username, u.name, u.email, u.role].filter(Boolean).join(' ').toLowerCase().includes(q);
+      });
+      $('user-count').textContent = filtered.length + ' คน';
+      const container = $('user-list');
+      container.innerHTML = '';
+      $('list-empty').classList.toggle('hidden', filtered.length > 0);
+      filtered.forEach((u) => addUserRow(container, u, u.id === currentMyId));
+    }
+
+    function addUserRow(container, user, isSelf) {
+      const row = document.createElement('div');
+      row.className = 'bg-[#0b0d11] border border-white/10 rounded-2xl px-4 py-3 flex flex-col sm:flex-row sm:items-center gap-3';
+
+      const info = document.createElement('div');
+      info.className = 'flex-1 min-w-0';
+
+      const line1 = document.createElement('div');
+      line1.className = 'flex items-center gap-2 flex-wrap';
+
+      const username = document.createElement('span');
+      username.className = 'font-mono font-bold text-white truncate';
+      username.textContent = user.username || '(ยังไม่มีชื่อผู้ใช้)';
+
+      const roleBadge = document.createElement('span');
+      const isAdmin = user.role === 'admin';
+      roleBadge.className = 'text-[10px] font-black px-2 py-0.5 rounded-full shrink-0 ' +
+        (isAdmin ? 'bg-rose-500/20 text-rose-300 border border-rose-500/30' : 'bg-white/5 text-slate-300 border border-white/10');
+      roleBadge.textContent = isAdmin ? 'แอดมิน' : 'กรรมการ';
+
+      line1.appendChild(username);
+      line1.appendChild(roleBadge);
+      if (isSelf) {
+        const youBadge = document.createElement('span');
+        youBadge.className = 'text-[10px] font-black px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 shrink-0';
+        youBadge.textContent = 'คุณ';
+        line1.appendChild(youBadge);
+      }
+      info.appendChild(line1);
+
+      const meta = document.createElement('div');
+      meta.className = 'text-xs text-slate-400 mt-1 truncate';
+      const parts = [];
+      if (user.name) parts.push('ชื่อ: ' + user.name);
+      if (user.email) parts.push('อีเมล: ' + user.email);
+      parts.push('สมัคร: ' + formatDate(user.created_at));
+      parts.push('ล่าสุด: ' + formatDate(user.last_sign_in_at));
+      meta.textContent = parts.join(' · ');
+      info.appendChild(meta);
+
+      const actions = document.createElement('div');
+      actions.className = 'flex gap-2 shrink-0';
+
+      const userBtn = document.createElement('button');
+      userBtn.type = 'button';
+      userBtn.className = 'bg-white/5 hover:bg-white/10 border border-white/10 active:scale-95 transition rounded-xl px-3 py-1.5 text-xs font-bold';
+      userBtn.textContent = 'ชื่อผู้ใช้';
+      userBtn.addEventListener('click', () => openUsernameModal(user));
+
+      const resetBtn = document.createElement('button');
+      resetBtn.type = 'button';
+      resetBtn.className = 'bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/35 text-amber-300 active:scale-95 transition rounded-xl px-3 py-1.5 text-xs font-bold';
+      resetBtn.textContent = 'รีเซ็ตพาส';
+      resetBtn.addEventListener('click', () => openResetModal(user));
+
+      const deleteBtn = document.createElement('button');
+      deleteBtn.type = 'button';
+      deleteBtn.className = 'bg-rose-600/20 hover:bg-rose-600/35 border border-rose-500/40 text-rose-300 active:scale-95 transition rounded-xl px-3 py-1.5 text-xs font-bold';
+      deleteBtn.textContent = 'ลบ';
+      deleteBtn.disabled = isSelf;
+      if (isSelf) deleteBtn.className += ' opacity-35 cursor-not-allowed';
+      else deleteBtn.addEventListener('click', () => openDeleteModal(user));
+
+      actions.appendChild(userBtn);
+      actions.appendChild(resetBtn);
+      actions.appendChild(deleteBtn);
+
+      row.appendChild(info);
+      row.appendChild(actions);
+      container.appendChild(row);
+    }
+
+    // ======================== ตั้ง/เปลี่ยนชื่อผู้ใช้ ========================
+    function openUsernameModal(user) {
+      selectedUser = user;
+      $('username-email').textContent = user.email || '(ไม่มีอีเมล)';
+      $('username-input').value = user.username || '';
+      $('username-error').classList.add('hidden');
+      openModal('username-modal');
+      setTimeout(() => $('username-input').focus(), 100);
+    }
+
+    async function handleUpdateUsername() {
+      const errEl = $('username-error');
+      errEl.classList.add('hidden');
+
+      const username = $('username-input').value.trim().toLowerCase();
+      if (!/^[a-z0-9_]{2,20}$/.test(username)) {
+        errEl.textContent = 'ชื่อผู้ใช้ต้องเป็นตัวอักษร/ตัวเลข/_(2-20 ตัว)';
+        errEl.classList.remove('hidden');
+        return;
+      }
+
+      const btn = $('username-save-btn');
+      btn.disabled = true;
+      btn.textContent = 'กำลังบันทึก…';
+
+      const { error } = await supabaseClient.functions.invoke('create-user', {
+        body: { action: 'update_username', user_id: selectedUser.id, username },
+      });
+
+      btn.disabled = false;
+      btn.textContent = 'บันทึก';
+
+      if (error) {
+        errEl.textContent = await functionErrorMsg(error, 'เปลี่ยนชื่อผู้ใช้ไม่สำเร็จ');
+        errEl.classList.remove('hidden');
+        return;
+      }
+
+      closeModal('username-modal');
+      showToast('บันทึกชื่อผู้ใช้แล้ว');
+      loadUsers();
+    }
+
+    // ======================== รีเซ็ตรหัสผ่าน ========================
+    function openResetModal(user) {
+      selectedUser = user;
+      $('reset-email').textContent = user.email || '(ไม่มีอีเมล)';
+      $('reset-password').value = '';
+      $('reset-error').classList.add('hidden');
+      openModal('reset-modal');
+      setTimeout(() => $('reset-password').focus(), 100);
+    }
+
+    async function handleResetPassword() {
+      const errEl = $('reset-error');
+      errEl.classList.add('hidden');
+
+      const password = $('reset-password').value;
+      if (password.length < 6) {
+        errEl.textContent = 'รหัสผ่านต้องยาวอย่างน้อย 6 ตัวอักษร';
+        errEl.classList.remove('hidden');
+        return;
+      }
+
+      const btn = $('reset-confirm-btn');
+      btn.disabled = true;
+      btn.textContent = 'กำลังบันทึก…';
+
+      const { error } = await supabaseClient.functions.invoke('create-user', {
+        body: { action: 'reset_password', user_id: selectedUser.id, password },
+      });
+
+      btn.disabled = false;
+      btn.textContent = 'บันทึกรหัสผ่านใหม่';
+
+      if (error) {
+        errEl.textContent = await functionErrorMsg(error, 'รีเซ็ตรหัสผ่านไม่สำเร็จ');
+        errEl.classList.remove('hidden');
+        return;
+      }
+
+      closeModal('reset-modal');
+      showToast('รีเซ็ตรหัสผ่านให้ ' + (selectedUser.email || '') + ' แล้ว ✅');
+    }
+
+    // ======================== ลบบัญชี ========================
+    function openDeleteModal(user) {
+      selectedUser = user;
+      $('delete-email').textContent = user.email || '(ไม่มีอีเมล)';
+      openModal('delete-modal');
+    }
+
+    async function handleDeleteUser() {
+      const btn = $('delete-confirm-btn');
+      btn.disabled = true;
+      btn.textContent = 'กำลังลบ…';
+
+      const { error } = await supabaseClient.functions.invoke('create-user', {
+        body: { action: 'delete', user_id: selectedUser.id },
+      });
+
+      btn.disabled = false;
+      btn.textContent = 'ลบบัญชี';
+
+      if (error) {
+        closeModal('delete-modal');
+        showToast(await functionErrorMsg(error, 'ลบบัญชีไม่สำเร็จ'), false);
+        return;
+      }
+
+      closeModal('delete-modal');
+      showToast('ลบบัญชี ' + (selectedUser.email || '') + ' แล้ว');
+      loadUsers();
+    }
+
+    // ======================== Utility ========================
+    function escapeHtml(str) {
+      return String(str).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    }
+
+    async function functionErrorMsg(error, fallback) {
+      try {
+        const ctx = error.context;
+        if (ctx && typeof ctx.json === 'function') {
+          const j = await ctx.json();
+          if (j && j.error) return j.error;
+        }
+      } catch (_) {}
+      return fallback;
+    }
+
+    function formatDate(iso) {
+      if (!iso) return '—';
+      try {
+        return new Date(iso).toLocaleString('th-TH', {
+          year: 'numeric', month: 'short', day: 'numeric',
+          hour: '2-digit', minute: '2-digit',
+        });
+      } catch (_) {
+        return '—';
+      }
+    }
+
+    function openModal(id) { $(id).classList.remove('hidden'); }
+    function closeModal(id) { $(id).classList.add('hidden'); }
+
+    let toastTimer = null;
+    function showToast(msg, ok = true) {
+      const t = $('toast');
+      t.textContent = msg;
+      t.className = 'fixed bottom-6 left-1/2 -translate-x-1/2 z-[60] text-sm font-semibold px-5 py-2.5 rounded-full shadow-2xl whitespace-nowrap ' +
+        (ok ? 'bg-[#151820] border border-rose-500/60 text-white' : 'bg-rose-950 border border-rose-500 text-rose-100');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => t.classList.add('hidden'), 3000);
+    }
+
+    async function copyText(text) {
+      try {
+        await navigator.clipboard.writeText(text);
+        showToast('คัดลอกแล้ว');
+      } catch (_) {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        try {
+          document.execCommand('copy');
+          showToast('คัดลอกแล้ว');
+        } catch (_) {
+          showToast('คัดลอกไม่สำเร็จ — กดเลือกข้อความเองได้', false);
+        }
+        document.body.removeChild(ta);
+      }
+    }
+
+    // ======================== Event Listeners ========================
+    $('login-form').addEventListener('submit', handleLogin);
+    $('logout-btn').addEventListener('click', handleLogout);
+    $('forbidden-logout-btn').addEventListener('click', handleLogout);
+
+    $('tab-matches-btn').addEventListener('click', () => switchTab('matches'));
+    $('tab-list-btn').addEventListener('click', () => switchTab('list'));
+    $('tab-create-btn').addEventListener('click', () => switchTab('create'));
+
+    $('match-search').addEventListener('input', renderMatches);
+    $('refresh-matches-btn').addEventListener('click', loadMatches);
+    $('bulk-points-btn').addEventListener('click', openBulkPointsModal);
+
+    $('user-search').addEventListener('input', renderUsers);
+    $('refresh-btn').addEventListener('click', loadUsers);
+
+    $('create-form').addEventListener('submit', handleCreateUser);
+    $('create-another-btn').addEventListener('click', resetCreateForm);
+    $('copy-all-cred-btn').addEventListener('click', () => {
+      const txt = 'ชื่อผู้ใช้: ' + $('success-username').textContent +
+        '\nอีเมล: ' + $('success-email').textContent +
+        '\nรหัสผ่าน: ' + $('success-password').textContent;
+      copyText(txt);
+    });
+
+    // Match Edit Modal events
+    $('mm-turn-1').addEventListener('click', () => { mmTurn = 1; updateMatchModalToggles(); });
+    $('mm-turn-2').addEventListener('click', () => { mmTurn = 2; updateMatchModalToggles(); });
+    $('mm-mode-comp').addEventListener('click', () => { mmMode = 'competition'; updateMatchModalToggles(); });
+    $('mm-mode-elec').addEventListener('click', () => { mmMode = 'electric'; updateMatchModalToggles(); });
+    $('mm-preset-comp').addEventListener('click', () => {
+      mmMode = 'competition';
+      updateMatchModalToggles();
+      for (let i = 1; i <= 7; i++) $('mm-ball-' + i).value = DEFAULT_BALL_COMP[i];
+      for (let i = 0; i < 4; i++) $('mm-foul-' + i).value = DEFAULT_FOUL[i];
+      $('mm-miss').value = 2;
+    });
+    $('mm-preset-elec').addEventListener('click', () => {
+      mmMode = 'electric';
+      updateMatchModalToggles();
+      for (let i = 1; i <= 7; i++) $('mm-ball-' + i).value = DEFAULT_BALL_ELEC[i];
+      $('mm-miss').value = 2;
+    });
+    $('mm-reset-zero-btn').addEventListener('click', () => {
+      $('mm-p1-score').value = 0;
+      $('mm-p2-score').value = 0;
+      $('mm-p1-frames').value = 0;
+      $('mm-p2-frames').value = 0;
+      $('mm-break').value = 0;
+      mmTurn = 1;
+      updateMatchModalToggles();
+    });
+    document.querySelectorAll('.step-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const el = $(btn.dataset.stepTarget);
+        const delta = parseInt(btn.dataset.step, 10) || 0;
+        const cur = parseInt(el.value, 10) || 0;
+        el.value = Math.max(0, cur + delta);
+      });
+    });
+    $('mm-cancel-btn').addEventListener('click', () => closeModal('match-modal'));
+    $('mm-save-btn').addEventListener('click', handleSaveMatch);
+
+    // Bulk Points Modal events
+    $('bp-mode-comp').addEventListener('click', () => { bpMode = 'competition'; updateBulkModeToggles(); });
+    $('bp-mode-elec').addEventListener('click', () => { bpMode = 'electric'; updateBulkModeToggles(); });
+    $('bp-preset-comp').addEventListener('click', () => {
+      bpMode = 'competition';
+      updateBulkModeToggles();
+      for (let i = 1; i <= 7; i++) $('bp-ball-' + i).value = DEFAULT_BALL_COMP[i];
+      for (let i = 0; i < 4; i++) $('bp-foul-' + i).value = DEFAULT_FOUL[i];
+      $('bp-miss').value = 2;
+    });
+    $('bp-preset-elec').addEventListener('click', () => {
+      bpMode = 'electric';
+      updateBulkModeToggles();
+      for (let i = 1; i <= 7; i++) $('bp-ball-' + i).value = DEFAULT_BALL_ELEC[i];
+      $('bp-miss').value = 2;
+    });
+    $('bp-cancel-btn').addEventListener('click', () => closeModal('bulk-points-modal'));
+    $('bp-save-btn').addEventListener('click', handleSaveBulkPoints);
+
+    $('username-cancel-btn').addEventListener('click', () => closeModal('username-modal'));
+    $('username-save-btn').addEventListener('click', handleUpdateUsername);
+    $('reset-cancel-btn').addEventListener('click', () => closeModal('reset-modal'));
+    $('reset-confirm-btn').addEventListener('click', handleResetPassword);
+    $('delete-cancel-btn').addEventListener('click', () => closeModal('delete-modal'));
+    $('delete-confirm-btn').addEventListener('click', handleDeleteUser);
+
+    document.querySelectorAll('.copy-btn').forEach((btn) => {
+      btn.addEventListener('click', () => copyText($(btn.dataset.copyTarget).textContent));
+    });
+
+    ['match-modal', 'bulk-points-modal', 'username-modal', 'reset-modal', 'delete-modal'].forEach((id) => {
+      $(id).addEventListener('click', (e) => { if (e.target === $(id)) closeModal(id); });
+    });
+
+    // ======================== เริ่มการทำงาน ========================
+    initAuth();
+  </script>
+</body>
+</html>
